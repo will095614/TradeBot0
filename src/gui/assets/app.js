@@ -796,6 +796,12 @@ function attachToastInteractions(toast, container, totalDurationMs = 5500) {
     if (container && container.matches && container.matches(':hover')) return;
     resumeToast();
   });
+  toast.addEventListener('focusin', pauseToast);
+  toast.addEventListener('focusout', (e) => {
+    if (toast.contains(e.relatedTarget)) return;
+    if (container && container.matches && container.matches(':hover')) return;
+    resumeToast();
+  });
 }
 
 // Global watchdog timer: dismisses any stale toast older than 18 seconds that is not hovered
@@ -852,13 +858,13 @@ function createPositionToastElement(strat) {
         <div class="toast-meta-right">
           <span class="toast-clock num">${timeStr}</span>
           <div class="toast-countdown-ring" title="Remaining time">
-            <svg viewBox="0 0 20 20" width="14" height="14">
+            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
               <circle class="toast-ring-bg" cx="10" cy="10" r="7"></circle>
               <circle class="toast-ring-fill" cx="10" cy="10" r="7"></circle>
             </svg>
           </div>
           <button class="toast-close" type="button" title="Dismiss" aria-label="Dismiss">
-            <svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
             </svg>
           </button>
@@ -928,7 +934,7 @@ function showChartToast(opts = {}) {
             <div class="toast-meta-right">
               <span class="toast-clock num">${timeStr}</span>
               <button class="toast-close" type="button" title="Dismiss" aria-label="Dismiss">
-                <svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
                 </svg>
               </button>
@@ -1002,13 +1008,13 @@ function createPositionClosedToastElement(strat, fill, prevPos) {
         <div class="toast-meta-right">
           <span class="toast-clock num">${timeStr}</span>
           <div class="toast-countdown-ring" title="Remaining time">
-            <svg viewBox="0 0 20 20" width="14" height="14">
+            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
               <circle class="toast-ring-bg" cx="10" cy="10" r="7"></circle>
               <circle class="toast-ring-fill" cx="10" cy="10" r="7"></circle>
             </svg>
           </div>
           <button class="toast-close" type="button" title="Dismiss" aria-label="Dismiss">
-            <svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
             </svg>
           </button>
@@ -1339,7 +1345,7 @@ async function togglePause() {
     const statusText = document.getElementById('liveStatusText');
     if (badge && statusText) {
       badge.classList.toggle('is-paused', pausedVal);
-      statusText.textContent = pausedVal ? 'Paused' : 'Live 24/7';
+      statusText.textContent = pausedVal ? 'Paused · Paper' : 'Live Quotes · Paper';
     }
     if (latestState) {
       latestState.paused = pausedVal;
@@ -1583,7 +1589,7 @@ function showTVConfigInfo() {
     `Option B (Webhook Dispatch): Use TradingView webhook alert receiver gateways.\n` +
     `Option C (Browser Automation): Playwright headless session agent.\n\n` +
     `Current TradeBot0 State:\n` +
-    `The engine autonomously tracks the hourly champion strategy with real-time brackets ready for upstream dispatch.`
+    `The engine runs 5 simulated competitors locally against live public market quotes, tracking virtual brackets in the arena.`
   );
 }
 
@@ -2281,6 +2287,9 @@ function renderHeader(state) {
     if (autoBtn.dataset.on !== undefined) pulseAutoEvolveStretch();
     autoBtn.dataset.on = nextAutoOn;
   }
+  if (autoBtn) {
+    autoBtn.setAttribute('aria-checked', nextAutoOn);
+  }
   if (autoLbl) {
     if (autoLbl.textContent !== nextAutoWord) autoLbl.textContent = nextAutoWord;
   } else if (autoBtn && autoBtn.textContent !== nextAutoWord) {
@@ -2312,7 +2321,7 @@ function renderHeader(state) {
   }
   if (badge && statusText) {
     badge.classList.toggle('is-paused', isPaused);
-    const nextStatusTxt = isPaused ? 'Paused' : (isOffline ? 'Feed Offline' : 'Live 24/7');
+    const nextStatusTxt = isPaused ? 'Paused · Paper' : (isOffline ? 'Feed Offline' : 'Live Quotes · Paper');
     if (statusText.textContent !== nextStatusTxt) statusText.textContent = nextStatusTxt;
   }
 
@@ -2346,13 +2355,13 @@ function renderHeader(state) {
 
 function showEngineInfo() {
   alert(
-    '[TradeBot0 High-Performance Quant Core]\n\n' +
-    '* Architecture: Deterministic Quant Engine + Gemini Macro Intelligence\n' +
-    '* Strategy Evolution: Tournament Selection + Uniform Crossover\n' +
-    '* Risk Mitigation: Monte Carlo EV Gate (1,000 Antithetic Student-t / Bootstrap Paths)\n' +
-    '* Market Data Feed: Multi-Exchange Sub-Second Live Websocket/REST Stream\n' +
-    '* Network Loss: Trading pauses and waits to reconnect (no stale quotes, no synthetic bars)\n' +
-    '* Latency: Sub-millisecond in-memory execution'
+    '[TradeBot0 Simulated Quant Arena]\n\n' +
+    '* Architecture: Deterministic Quant Engine + Optional Gemini Macro Analysis\n' +
+    '* Strategy Evolution: Tournament Selection + Uniform Crossover (Virtual Funds Only)\n' +
+    '* Risk Guardrails: Monte Carlo EV Check (Simulated Paths)\n' +
+    '* Market Data Feed: Public Binance WebSocket / CryptoCompare REST Quotes\n' +
+    '* Network Loss: Simulation pauses and waits to reconnect\n' +
+    '* Local Paper Simulation: Virtual portfolios only, no real-money orders or financial advice'
   );
 }
 function showOmniInfo() { showEngineInfo(); }
@@ -2389,6 +2398,9 @@ function createStrategyCardSkeleton(s) {
   const card = document.createElement('div');
   card.className = 'strat-card-mini';
   card.dataset.stratId = s.id;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `${s.name || s.id} strategy details`);
   card.innerHTML = `
     <span class="border-beam-ring" aria-hidden="true"></span>
     <span class="lg-strat-orb" aria-hidden="true"></span>
@@ -2923,6 +2935,7 @@ function setLeaderboardSort(key) {
     const isAsc = isActive && leaderboardSortDir === 'asc';
     th.classList.toggle('sort-th--active', isActive);
     th.classList.toggle('sort-th--asc', isAsc);
+    th.setAttribute('aria-sort', isActive ? (isAsc ? 'ascending' : 'descending') : 'none');
   });
   if (latestState) renderLeaderboard(latestState);
 }
@@ -4567,10 +4580,25 @@ const MODAL_INERT_STACK = [
   { id: 'shutdownModal', cls: 'modal-visible' },
   { id: 'networkOfflineOverlay', cls: 'modal-visible' },
   { id: 'wizardCloseConfirmModal', cls: 'modal-visible' },
+  { id: 'legalDocModal', cls: 'modal-visible' },
+  { id: 'deleteDataConfirmModal', cls: 'modal-visible' },
   { id: 'strategyDetailModal', cls: 'modal-visible' },
   { id: 'setupWizardModal', cls: 'wizard-visible' },
   { id: 'resetConfirmModal', cls: 'modal-visible' },
 ];
+
+let _lastActiveModalEl = null;
+let _modalReturnFocusEl = null;
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  const sel = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(container.querySelectorAll(sel)).filter((el) => {
+    if (el.offsetParent === null && el.getClientRects().length === 0) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  });
+}
 
 function isAnyModalBlockingShortcuts() {
   if (isWizardOpen) return true;
@@ -4603,7 +4631,85 @@ function syncAppShellInert() {
   if (shell) {
     shell.inert = Boolean(topActive || isWizardOpen);
   }
+  if (topActive && !_lastActiveModalEl) {
+    const cur = document.activeElement;
+    if (cur && (!shell || shell.contains(cur))) {
+      _modalReturnFocusEl = cur;
+    }
+  }
+  if (topActive && topActive !== _lastActiveModalEl) {
+    _lastActiveModalEl = topActive;
+    requestAnimationFrame(() => {
+      if (!topActive.contains(document.activeElement)) {
+        const focusables = getFocusableElements(topActive);
+        if (focusables.length > 0 && typeof focusables[0].focus === 'function') {
+          try { focusables[0].focus({ preventScroll: true }); } catch (_) { focusables[0].focus(); }
+        }
+      }
+    });
+  } else if (!topActive && _lastActiveModalEl) {
+    _lastActiveModalEl = null;
+    const restoreEl = _modalReturnFocusEl;
+    _modalReturnFocusEl = null;
+    if (restoreEl && typeof restoreEl.focus === 'function' && document.contains(restoreEl)) {
+      requestAnimationFrame(() => {
+        try { restoreEl.focus({ preventScroll: true }); } catch (_) { restoreEl.focus(); }
+      });
+    }
+  }
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && _lastActiveModalEl) {
+    const focusables = getFocusableElements(_lastActiveModalEl);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first || !_lastActiveModalEl.contains(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (document.activeElement === last || !_lastActiveModalEl.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    }
+    return;
+  }
+
+  // Arrow-key navigation inside tablists and the auto-evolve interval menu
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const tab = e.target && e.target.closest ? e.target.closest('[role="tablist"] [role="tab"]') : null;
+    if (tab) {
+      const list = tab.closest('[role="tablist"]');
+      const tabs = Array.from(list.querySelectorAll('[role="tab"]')).filter((t) => !t.disabled);
+      const idx = tabs.indexOf(tab);
+      if (idx !== -1 && tabs.length > 1) {
+        e.preventDefault();
+        const nextIdx = (idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[nextIdx].focus();
+        tabs[nextIdx].click();
+      }
+      return;
+    }
+  }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const menuItem = e.target && e.target.closest ? e.target.closest('#evolveIntervalMenu [role="menuitemradio"]') : null;
+    if (menuItem) {
+      const menu = document.getElementById('evolveIntervalMenu');
+      const items = menu ? Array.from(menu.querySelectorAll('[role="menuitemradio"]')) : [];
+      const idx = items.indexOf(menuItem);
+      if (idx !== -1 && items.length > 0) {
+        e.preventDefault();
+        const nextIdx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[nextIdx].focus();
+      }
+    }
+  }
+});
 
 window.addEventListener('keydown', function (e) {
   if (e.key === 'F11' || e.code === 'F11' || e.keyCode === 122) {
@@ -5397,6 +5503,9 @@ function updateUiClockDisplay() {
     const card = document.createElement('article');
     card.className = 'intel-event-card lg-spot-card';
     card.dataset.eventId = intelEventKey(evt);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-expanded', 'false');
     card.innerHTML =
       '<div class="intel-card-header">'
       + '<span class="intel-event-time num"></span>'
@@ -5506,16 +5615,21 @@ function updateUiClockDisplay() {
     if (intelExpandedIds.has(eventId)) {
       intelExpandedIds.delete(eventId);
       card.classList.remove('is-open');
+      card.setAttribute('aria-expanded', 'false');
     } else {
       intelExpandedIds.forEach(function (otherId) {
         if (otherId !== eventId) {
           const otherCard = intelEventNodes[otherId];
-          if (otherCard) otherCard.classList.remove('is-open');
+          if (otherCard) {
+            otherCard.classList.remove('is-open');
+            otherCard.setAttribute('aria-expanded', 'false');
+          }
         }
       });
       intelExpandedIds.clear();
       intelExpandedIds.add(eventId);
       card.classList.add('is-open');
+      card.setAttribute('aria-expanded', 'true');
       requestIntelArticle(eventId);
     }
   }
@@ -5979,7 +6093,7 @@ function updateUiClockDisplay() {
         : events.length;
       const nextCount = (events.length > 0 && isFiltered)
         ? `${vis} / ${events.length} Filtered`
-        : `${events.length} Curated Events`;
+        : `${events.length} Events`;
       if (countLbl.textContent !== nextCount) countLbl.textContent = nextCount;
     }
   }
@@ -6210,18 +6324,23 @@ function updateUiClockDisplay() {
         if (res && res.status === 'ok') {
           const stEl = document.getElementById('statusGemini');
           if (stEl) {
-            stEl.innerHTML = res.gemini_key_configured
-              ? '<span class="setup-status-pill valid">Connected</span>'
-              : '<span class="setup-status-pill neutral">Not added</span>';
+            if (res.ai_online) {
+              stEl.innerHTML = '<span class="setup-status-pill valid">Connected</span>';
+            } else if (res.gemini_key_configured) {
+              stEl.innerHTML = '<span class="setup-status-pill neutral">Key Saved (Offline)</span>';
+            } else {
+              stEl.innerHTML = '<span class="setup-status-pill neutral">Not added</span>';
+            }
           }
           const modelSel = document.getElementById('setupGeminiModelSelect');
           if (modelSel && res.gemini_model && !wizardPrefsDirty) {
             modelSel.value = res.gemini_model;
           }
           const preloadEl = document.getElementById('setupPreloadToggle');
-          if (typeof res.preload_intel_articles === 'boolean' && !wizardPrefsDirty) {
-            intelArticlePreloadEnabled = res.preload_intel_articles;
-            if (preloadEl) preloadEl.checked = res.preload_intel_articles;
+          if (!wizardPrefsDirty) {
+            const preloadFlag = typeof res.preload_intel_articles === 'boolean' ? res.preload_intel_articles : false;
+            intelArticlePreloadEnabled = preloadFlag;
+            if (preloadEl) preloadEl.checked = preloadFlag;
           }
         }
       }).catch((e) => console.debug('get_setup_status err:', e));
@@ -6454,7 +6573,7 @@ function updateUiClockDisplay() {
 
     const modelSel = document.getElementById('setupGeminiModelSelect');
     const preloadEl = document.getElementById('setupPreloadToggle');
-    const preloadVal = preloadEl ? Boolean(preloadEl.checked) : true;
+    const preloadVal = preloadEl ? Boolean(preloadEl.checked) : false;
     intelArticlePreloadEnabled = preloadVal;
     const keys = {
       gemini: (document.getElementById('keyGemini')?.value || '').trim(),
@@ -6596,6 +6715,16 @@ function updateUiClockDisplay() {
       if (offlineOverlay && offlineOverlay.classList.contains('modal-visible')) {
         return;
       }
+      const legalModal = document.getElementById('legalDocModal');
+      if (legalModal && legalModal.classList.contains('modal-visible')) {
+        closeLegalDocModal();
+        return;
+      }
+      const deleteDataModal = document.getElementById('deleteDataConfirmModal');
+      if (deleteDataModal && deleteDataModal.classList.contains('modal-visible')) {
+        closeDeleteDataModal();
+        return;
+      }
       const wizardCloseModal = document.getElementById('wizardCloseConfirmModal');
       if (wizardCloseModal && wizardCloseModal.classList.contains('modal-visible')) {
         closeWizardCloseConfirm();
@@ -6674,7 +6803,7 @@ function updateUiClockDisplay() {
 
   /* ==========================================================================
      PHASE 3-4: SEARCH/CHIPS, SCROLL FADES, PASSWORD STRENGTH, SLIDE CONFIRM,
-     COMMAND PALETTE, AND HORIZONX SILVER STREAM + GRAINIENT BACKDROP
+     COMMAND PALETTE, AND AMBIENT STREAM + OBSIDIAN MIST BACKDROP
      ========================================================================== */
 
   function initIntelFilterControls() {
@@ -6878,8 +7007,8 @@ function updateUiClockDisplay() {
   function getCommandPaletteItems() {
     const isPaused = Boolean(latestState && latestState.paused);
     const modeLabel = backdropMode === 'shader'
-      ? 'Shader (HorizonX)'
-      : (backdropMode === 'grainient' ? 'Grainient Silk' : 'Minimal Obsidian');
+      ? 'Ambient Stream'
+      : (backdropMode === 'mist' ? 'Obsidian Mist' : 'Minimal Obsidian');
     return [
       { id: 'arena', group: 'Navigation', title: 'Switch to Trading Arena', sub: 'Primary live chart, orderflow & strategy matrix', kbd: '1', run: () => switchMainView('arena') },
       { id: 'intel', group: 'Navigation', title: 'Switch to Market Intelligence Hub', sub: 'AI news digest, regime commander & curated events', kbd: '2', run: () => switchMainView('intel') },
@@ -6887,7 +7016,7 @@ function updateUiClockDisplay() {
       { id: 'evolve', group: 'Trading Control', title: 'Trigger Evolution Now', sub: 'Run tournament selection & genome crossover', kbd: 'E', run: () => triggerEvolution() },
       { id: 'scale', group: 'Chart', title: 'Toggle Chart Scale Mode (Focus / Full)', sub: 'Zoom on candle range or include distant brackets', kbd: 'F', run: () => setScaleMode(scaleMode === 'auto' ? 'full' : 'auto') },
       { id: 'refresh_intel', group: 'Intelligence', title: 'Refresh News Analysis', sub: 'Synthesize latest multi-domain macro digest', kbd: '', run: () => requestAiIntelDigest() },
-      { id: 'backdrop', group: 'Appearance', title: `Cycle Backdrop Mode (${modeLabel})`, sub: 'Switch between HorizonX WebGL Shader, Grainient WebP, and Minimal Obsidian', kbd: '', run: () => cycleBackdropMode() },
+      { id: 'backdrop', group: 'Appearance', title: `Cycle Backdrop Mode (${modeLabel})`, sub: 'Switch between Ambient Stream Shader, Obsidian Mist, and Minimal Obsidian', kbd: '', run: () => cycleBackdropMode() },
       { id: 'privacy', group: 'Appearance', title: isPrivateBalance ? 'Show Account Balances' : 'Hide Account Balances (Private Mode)', sub: 'Mask dollar values across header, telemetry cards, leaderboard, fills & modal', kbd: 'Shift+P', run: () => togglePrivateBalance() },
       { id: 'export_csv', group: 'Journal', title: 'Export Trade Journal (CSV)', sub: 'Save live arena fills to a CSV spreadsheet', kbd: '', run: () => { exportTradeJournal('csv'); } },
       { id: 'export_json', group: 'Journal', title: 'Export Trade Journal (JSON)', sub: 'Save live arena fills and telemetry to JSON', kbd: '', run: () => { exportTradeJournal('json'); } },
@@ -6905,7 +7034,7 @@ function updateUiClockDisplay() {
     const input = document.getElementById('cmdPaletteInput');
     const badgeEl = document.getElementById('cmdPaletteBackdropBadge');
     if (badgeEl) {
-      const labels = { shader: 'Shader', grainient: 'Grainient', minimal: 'Minimal' };
+      const labels = { shader: 'Shader', mist: 'Mist', minimal: 'Minimal' };
       badgeEl.textContent = labels[backdropMode] || 'Shader';
     }
     if (!listEl || !shortcutsEl) return;
@@ -7093,15 +7222,16 @@ function updateUiClockDisplay() {
   let ambientShaderHandle = null;
 
   function applyBackdropMode(mode) {
-    const valid = ['shader', 'grainient', 'minimal'];
-    backdropMode = valid.indexOf(mode) !== -1 ? mode : 'shader';
+    const valid = ['shader', 'mist', 'minimal'];
+    const normalizedMode = mode === 'minimal' ? 'minimal' : (mode === 'shader' ? 'shader' : (valid.indexOf(mode) !== -1 ? mode : 'mist'));
+    backdropMode = mode ? normalizedMode : 'shader';
     const canvasEl = document.getElementById('lgAmbientShaderCanvas');
     if (backdropMode === 'shader') {
       if (!ambientShaderHandle && canvasEl && typeof mountSilverStreamAmbient === 'function') {
         ambientShaderHandle = mountSilverStreamAmbient(canvasEl);
       }
       if (!ambientShaderHandle) {
-        backdropMode = 'grainient';
+        backdropMode = 'mist';
       }
     } else {
       destroyAmbientBackdrop();
@@ -7112,8 +7242,8 @@ function updateUiClockDisplay() {
     try {
       localStorage.setItem('tb0_backdrop_mode', backdropMode);
     } catch (_) { }
-    const grainEl = document.getElementById('lgAmbientGrainient');
-    if (grainEl) grainEl.setAttribute('data-mode', backdropMode);
+    const mistEl = document.getElementById('lgAmbientMist');
+    if (mistEl) mistEl.setAttribute('data-mode', backdropMode);
     if (canvasEl) canvasEl.setAttribute('data-mode', backdropMode);
     syncBackdropCards(backdropMode);
     syncAmbientShaderMotion();
@@ -7123,11 +7253,11 @@ function updateUiClockDisplay() {
   }
 
   function cycleBackdropMode() {
-    const order = ['shader', 'grainient', 'minimal'];
+    const order = ['shader', 'mist', 'minimal'];
     const next = order[(order.indexOf(backdropMode) + 1) % order.length];
     applyBackdropMode(next);
     if (typeof showChartToast === 'function') {
-      const names = { shader: 'HorizonX Shader', grainient: 'Grainient Obsidian', minimal: 'Minimal Obsidian' };
+      const names = { shader: 'Ambient Stream', mist: 'Obsidian Mist', minimal: 'Minimal Obsidian' };
       showChartToast({ triggerReason: 'Backdrop: ' + (names[next] || next), action: 'VIEW' });
     }
   }
@@ -7145,116 +7275,49 @@ function updateUiClockDisplay() {
 
     const cfg = {
       bg: [4 / 255, 6 / 255, 10 / 255],
-      fg: [159 / 255, 216 / 255, 232 / 255],
-      speed: 0.24,
+      fg: [152 / 255, 212 / 255, 232 / 255],
+      speed: 0.22,
       density: 56,
-      pointSize: 2.1,
-      trails: 1.0,
-      bend: 1.0,
-      spread: 1.0,
-      exposure: 0.56,
-      scale: 1.0,
-      phase: 0.0,
+      exposure: 0.52,
     };
 
     const vsSrc = `
 precision highp float;
-attribute vec3 particle;
-attribute vec2 corner;
+attribute vec3 aNode;
+attribute vec2 aCorner;
 uniform vec2 resolution;
-uniform float time, phase, pointSize, trails, bend, spread, scale, exposure;
-varying vec2 local;
-varying float light, extent;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-float bell(float x) { return exp(-x*x); }
-vec2 surface(float u, float v, float layer) {
-  vec2 p;
-  if (layer < 0.5) {
-    float theta = -1.35 + 2.6*u;
-    float r = 0.33 + 1.55*v;
-    float twist = 0.12*sin(r*3.1)*bend;
-    theta += twist + 0.035*sin(u*8.0+r*2.3)*bend;
-    p = vec2(0.28 + r*sin(theta)*spread, 0.255 + r*cos(theta)*0.50);
-    p.x += 0.13*bell((r-0.47)*3.8);
-    p.y += (0.020*sin(u*9.0+r*3.8) - 0.015*cos(u*5.0+r*2.2))*bend;
-    p.x += 0.008*sin(u*17.0+r*9.0)*bell((r-0.7)*3.0)*bend;
-  } else if (layer < 1.5) {
-    float t = v;
-    vec2 a = vec2(0.28+u*0.80,-0.16);
-    vec2 b = vec2(0.67+u*0.32,0.09);
-    vec2 c = vec2(-0.55+u*2.2,0.14-u*0.015+0.24*pow(u,4.0));
-    p = (1.0-t)*(1.0-t)*a + 2.0*t*(1.0-t)*b+t*t*c;
-    p.x = 0.76+(p.x-0.76)*spread;
-    p.x += 0.008*sin(u*54.0+t*11.0)*bend;
-    p.y += 0.006*sin(u*42.0+t*15.0)*bend;
-  } else if (layer < 2.5) {
-    float x = -0.25+v*1.65;
-    p = vec2(x, 0.125 + x*0.18 + x*x*0.015 + (u-0.5)*0.045*spread);
-    p.y += 0.005*sin(x*5.0+u*2.0)*bend;
-    p.x += 0.10*sin(u*3.14159)*sin(v*2.0);
-  } else {
-    p = vec2(-0.16+u*0.34 + 0.05*sin(v*5.0+u*2.0), -0.1+v*0.25);
-  }
-  float t = (time+phase)*0.24;
-  p += vec2(sin(t+v*5.0+u*3.0)-sin(v*5.0+u*3.0), cos(t*0.7+u*4.0)-cos(u*4.0))*0.012*bend;
-  return p;
-}
+uniform float time;
+uniform float exposure;
+varying vec2 vUv;
+varying float vAlpha;
 void main() {
-  float u = particle.x, v = particle.y, layer = particle.z;
-  float seed = hash(vec2(u*83.0+layer*43.0,v*139.0));
-  float flow = mod(v + time*0.015,1.0);
-  vec2 p = surface(u,flow,layer);
-  float lengthFactor;
-  if (layer < 0.5) {
-    lengthFactor = (smoothstep(0.56,0.74,u)*0.016 + smoothstep(0.56,0.86,p.y)*0.027)*(0.45+seed*0.8);
-  } else if (layer < 1.5) {
-    lengthFactor = 0.065*(0.08+seed);
-  } else if (layer < 2.5) {
-    lengthFactor = 0.042*(0.05+seed);
-  } else lengthFactor = 0.0001;
-  lengthFactor *= seed > 0.16 ? 0.25+0.75*seed : 0.005;
-  float dt = max(0.00008,lengthFactor*trails);
-  vec2 tail = surface(u,flow-dt,layer);
-  float aspect = resolution.x/max(resolution.y,1.0);
-  vec2 fit = vec2(max(1.0,0.5/aspect),max(1.0,aspect/0.5));
-  vec2 head = (p-0.5)*vec2(2.0,-2.0)*fit*scale;
-  vec2 end = (tail-0.5)*vec2(2.0,-2.0)*fit*scale;
-  vec2 metric = resolution*0.5;
-  vec2 d = (head-end)*metric;
-  float len = length(d);
-  vec2 tangent = d/max(len,0.0001);
-  vec2 normal = vec2(-tangent.y,tangent.x);
-  float radius = max(0.55, pointSize*(0.6+seed*0.65)*resolution.y/2048.0);
-  vec2 midpoint = (head+end)*0.5;
-  vec2 offset = (tangent*corner.x*(len*0.5+radius) + normal*corner.y*radius*1.6)/metric;
-  gl_Position = vec4(midpoint+offset,0.0,1.0);
-  local = vec2(corner.x*(len*0.5+radius)/radius,corner.y*1.6);
-  extent = len*0.5/radius;
-  light = (0.42+0.58*seed)*exposure;
-  float cavity = bell((p.x-0.25)*5.0)*bell((p.y-0.355)*14.0);
-  light *= 1.0-0.85*cavity;
-  if (layer < 0.5) light *= mix(0.27,1.0,max(smoothstep(0.42,0.65,p.y),smoothstep(0.59,0.78,p.x)));
-  if (layer > 0.5 && layer < 1.5) light *= 1.42;
-  if (layer > 1.5 && layer < 2.5) light *= 0.74;
-  light *= 0.55+0.45*hash(vec2(floor(u*72.0)+layer*18.0,5.0));
-  light *= 0.60+0.40*sin(u*24.0+flow*13.0+layer)*sin(u*24.0+flow*13.0+layer);
+  float u = aNode.x;
+  float v = aNode.y;
+  float band = aNode.z;
+  float drift = fract(u + time * (0.012 + band * 0.004));
+  float x = drift * 2.3 - 1.15;
+  float wave = sin(x * 2.2 + time * 0.65 + band * 1.35) * 0.14
+             + cos(x * 3.8 - time * 0.42 + v * 4.5) * 0.055;
+  float baseY = -0.32 + band * 0.22 + (v - 0.5) * 0.14 + wave;
+  float aspect = resolution.x / max(resolution.y, 1.0);
+  vec2 pxSize = vec2(22.0 / max(resolution.x, 1.0), 6.5 / max(resolution.y, 1.0));
+  pxSize.x *= (0.75 + 0.35 * sin(v * 6.2831));
+  vec2 pos = vec2(x, baseY) + aCorner * pxSize * vec2(aspect > 1.0 ? 1.0 : 0.85, 1.0);
+  gl_Position = vec4(pos, 0.0, 1.0);
+  vUv = aCorner;
+  float fadeEdge = smoothstep(-1.15, -0.55, x) * (1.0 - smoothstep(0.55, 1.15, x));
+  vAlpha = (0.14 + 0.24 * sin(drift * 6.2831 + band)) * fadeEdge * exposure;
 }`;
 
     const fsSrc = `
 precision highp float;
 uniform vec3 foreground;
-float hash(vec2 p) { return fract(sin(dot(p,vec2(127.101,311.699)))*43758.54531); }
-varying vec2 local;
-varying float light, extent;
+varying vec2 vUv;
+varying float vAlpha;
 void main() {
-  vec2 q=vec2(max(abs(local.x)-extent,0.0),local.y);
-  float shape=1.00001-smoothstep(0.549999,1.19999,length(q));
-  float tail=mix(0.14,1.00001,clamp((local.x+extent+1.0)/(1.99999*extent+2.0),0.0,0.99999));
-  float core=exp(-local.y*local.y*4.0);
-  float head=0.99999-smoothstep(0.350001,1.24999,length(local-vec2(extent,0.0)));
-  float alpha=light*(shape*tail*0.850001 + head*0.850001)*(0.749999+0.250001*core);
-  alpha *= 0.579999+0.42*hash(floor(gl_FragCoord.xy));
-  gl_FragColor=vec4(foreground,alpha);
+  float r2 = dot(vUv, vUv);
+  float glow = exp(-r2 * 2.6);
+  gl_FragColor = vec4(foreground, clamp(glow * vAlpha, 0.0, 1.0));
 }`;
 
     let shaders = [];
@@ -7288,28 +7351,21 @@ void main() {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
       const corners = [[-1, -1], [1, -1], [-1, 1], [-1, 1], [1, -1], [1, 1]];
-      const d = cfg.density;
-      let totalQuads = 0;
-      for (let layer = 0; layer < 4; layer++) {
-        const cols = layer === 2 ? Math.round(d * 0.35) : layer === 3 ? Math.round(d * 0.25) : layer === 1 ? Math.round(d * 1.3) : d;
-        const rows = layer === 0 ? Math.round(d * 1.2) : Math.round(d * 0.45);
-        totalQuads += cols * rows;
-      }
+      const cols = cfg.density;
+      const rows = 24;
+      const bands = 3;
+      const totalQuads = cols * rows * bands;
       const values = new Float32Array(totalQuads * 30);
       let vi = 0;
-      for (let layer = 0; layer < 4; layer++) {
-        const cols = layer === 2 ? Math.round(d * 0.35) : layer === 3 ? Math.round(d * 0.25) : layer === 1 ? Math.round(d * 1.3) : d;
-        const rows = layer === 0 ? Math.round(d * 1.2) : Math.round(d * 0.45);
+      for (let b = 0; b < bands; b++) {
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
-            const jx = Math.sin(c * 123.701 + r * 327.1 + layer * 8.1) * 0.18;
-            const jy = Math.sin(c * 73.0999 + r * 171.301 + layer * 42.0001) * 0.18;
-            const px = (c + 0.5 + jx) / cols;
-            const py = (r + 0.5 + jy) / rows;
+            const px = (c + 0.5) / cols;
+            const py = (r + 0.5) / rows;
             for (let ci = 0; ci < 6; ci++) {
               values[vi++] = px;
               values[vi++] = py;
-              values[vi++] = layer;
+              values[vi++] = b;
               values[vi++] = corners[ci][0];
               values[vi++] = corners[ci][1];
             }
@@ -7319,24 +7375,18 @@ void main() {
       count = totalQuads * 6;
       gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
 
-      const pLoc = gl.getAttribLocation(program, 'particle');
-      gl.enableVertexAttribArray(pLoc);
-      gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 20, 0);
-      const cLoc = gl.getAttribLocation(program, 'corner');
+      const nLoc = gl.getAttribLocation(program, 'aNode');
+      gl.enableVertexAttribArray(nLoc);
+      gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 20, 0);
+      const cLoc = gl.getAttribLocation(program, 'aCorner');
       gl.enableVertexAttribArray(cLoc);
       gl.vertexAttribPointer(cLoc, 2, gl.FLOAT, false, 20, 12);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-      ['resolution', 'time', 'phase', 'pointSize', 'trails', 'bend', 'spread', 'scale', 'exposure', 'foreground'].forEach((k) => {
+      ['resolution', 'time', 'exposure', 'foreground'].forEach((k) => {
         uniforms[k] = gl.getUniformLocation(program, k);
       });
-      gl.uniform1f(uniforms.phase, cfg.phase);
-      gl.uniform1f(uniforms.pointSize, cfg.pointSize);
-      gl.uniform1f(uniforms.trails, cfg.trails);
-      gl.uniform1f(uniforms.bend, cfg.bend);
-      gl.uniform1f(uniforms.spread, cfg.spread);
-      gl.uniform1f(uniforms.scale, cfg.scale);
       gl.uniform1f(uniforms.exposure, cfg.exposure);
       gl.uniform3fv(uniforms.foreground, cfg.fg);
       gl.clearColor(cfg.bg[0], cfg.bg[1], cfg.bg[2], 1.0);
@@ -7378,7 +7428,7 @@ void main() {
       if (e && typeof e.preventDefault === 'function') e.preventDefault();
       destroyed = true;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      if (typeof applyBackdropMode === 'function') applyBackdropMode('grainient');
+      if (typeof applyBackdropMode === 'function') applyBackdropMode('mist');
     };
     const onContextRestored = () => {
       ambientShaderHandle = null;
@@ -7488,37 +7538,33 @@ void main() {
   }
 
   function switchSetupTab(tabName) {
-    const isAppearance = tabName === 'appearance';
-    const aiBtn = document.getElementById('btnSetupTabAi');
-    const appBtn = document.getElementById('btnSetupTabAppearance');
-    const aiPane = document.getElementById('setupTabAi');
-    const appPane = document.getElementById('setupTabAppearance');
-    if (aiBtn) {
-      aiBtn.classList.toggle('is-active', !isAppearance);
-      aiBtn.setAttribute('aria-selected', !isAppearance ? 'true' : 'false');
-    }
-    if (appBtn) {
-      appBtn.classList.toggle('is-active', isAppearance);
-      appBtn.setAttribute('aria-selected', isAppearance ? 'true' : 'false');
-    }
-    if (aiPane) {
-      aiPane.classList.toggle('is-active', !isAppearance);
-      aiPane.style.display = isAppearance ? 'none' : '';
-    }
-    if (appPane) {
-      appPane.classList.toggle('is-active', isAppearance);
-      appPane.style.display = isAppearance ? '' : 'none';
-    }
-    if (isAppearance) {
+    const activeTab = (tabName === 'appearance' || tabName === 'legal') ? tabName : 'ai';
+    const tabs = [
+      { key: 'ai', btn: document.getElementById('btnSetupTabAi'), pane: document.getElementById('setupTabAi') },
+      { key: 'appearance', btn: document.getElementById('btnSetupTabAppearance'), pane: document.getElementById('setupTabAppearance') },
+      { key: 'legal', btn: document.getElementById('btnSetupTabLegal'), pane: document.getElementById('setupTabLegal') },
+    ];
+    tabs.forEach((t) => {
+      const active = t.key === activeTab;
+      if (t.btn) {
+        t.btn.classList.toggle('is-active', active);
+        t.btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+      if (t.pane) {
+        t.pane.classList.toggle('is-active', active);
+        t.pane.style.display = active ? '' : 'none';
+      }
+    });
+    if (activeTab === 'appearance') {
       syncBackdropCards(backdropMode);
     }
   }
 
   function syncBackdropCards(mode) {
-    const norm = mode === 'grainient' || mode === 'minimal' ? mode : 'shader';
+    const norm = mode === 'mist' || mode === 'minimal' ? mode : 'shader';
     const cardMap = {
       shader: 'backdropCardShader',
-      grainient: 'backdropCardGrainient',
+      mist: 'backdropCardMist',
       minimal: 'backdropCardMinimal',
     };
     Object.keys(cardMap).forEach((key) => {
@@ -7537,11 +7583,170 @@ void main() {
     syncBackdropCards(backdropMode);
   }
 
+  async function continueWithoutApiKey() {
+    if (isSavingSetup) return;
+    const modelSel = document.getElementById('setupGeminiModelSelect');
+    const preloadEl = document.getElementById('setupPreloadToggle');
+    const model = modelSel ? String(modelSel.value || '').trim() : null;
+    const preloadVal = preloadEl ? Boolean(preloadEl.checked) : false;
+    intelArticlePreloadEnabled = preloadVal;
+    const btn = document.getElementById('btnContinueStandby');
+    isSavingSetup = true;
+    if (btn) btn.disabled = true;
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.continue_without_key === 'function') {
+        const res = await window.pywebview.api.continue_without_key(model, preloadVal);
+        if (res && res.status === 'ok') {
+          hasCompletedSetup = true;
+          wizardPrefsDirty = false;
+          closeSetupWizardModal();
+          if (!splashCompleted) {
+            startSplashSequence(false);
+          } else if (typeof pollBackend === 'function') {
+            pollBackend();
+          }
+          if (typeof showChartToast === 'function') {
+            showChartToast({ action: 'STANDBY', symbol: 'ETH/USD', triggerReason: 'Pure Math mode active (no API key)', timestamp: Date.now() });
+          }
+        } else {
+          setWizardBanner((res && res.message) || 'Could not enter Standby mode.', 'error');
+        }
+      } else {
+        hasCompletedSetup = true;
+        closeSetupWizardModal();
+        if (!splashCompleted) startSplashSequence(false);
+      }
+    } catch (err) {
+      setWizardBanner(`Failed to continue without key: ${err}`, 'error');
+    } finally {
+      isSavingSetup = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function confirmRemoveApiKey() {
+    if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.remove_api_key !== 'function') return;
+    try {
+      const res = await window.pywebview.api.remove_api_key();
+      const stEl = document.getElementById('statusGemini');
+      if (stEl) stEl.innerHTML = '<span class="setup-status-pill neutral">Not added</span>';
+      const keyInput = document.getElementById('keyGemini');
+      if (keyInput) keyInput.value = '';
+      setWizardBanner((res && res.message) || 'Stored Gemini API key removed.', 'success');
+      if (typeof pollBackend === 'function') pollBackend();
+    } catch (err) {
+      setWizardBanner(`Failed to remove API key: ${err}`, 'error');
+    }
+  }
+
+  function requestDeleteAllData() {
+    const modal = document.getElementById('deleteDataConfirmModal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    modal.classList.remove('modal-closing');
+    void modal.offsetWidth;
+    modal.classList.add('modal-visible');
+    syncAppShellInert();
+  }
+
+  function handleDeleteDataOverlayClick(e) {
+    if (e && e.target && e.target.id === 'deleteDataConfirmModal') {
+      closeDeleteDataModal();
+    }
+  }
+
+  function closeDeleteDataModal() {
+    const modal = document.getElementById('deleteDataConfirmModal');
+    if (!modal) return;
+    modal.classList.remove('modal-visible');
+    modal.classList.add('modal-closing');
+    syncAppShellInert();
+    setTimeout(() => {
+      if (!modal.classList.contains('modal-visible')) {
+        modal.style.display = 'none';
+        modal.classList.remove('modal-closing');
+      }
+    }, 220);
+  }
+
+  async function confirmDeleteAllLocalData() {
+    closeDeleteDataModal();
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.delete_all_local_data === 'function') {
+      try {
+        const res = await window.pywebview.api.delete_all_local_data();
+        try {
+          localStorage.removeItem('tb0_backdrop_mode');
+          localStorage.removeItem('tb0_private_balance');
+        } catch (_) { }
+        const stEl = document.getElementById('statusGemini');
+        if (stEl) stEl.innerHTML = '<span class="setup-status-pill neutral">Not added</span>';
+        const keyInput = document.getElementById('keyGemini');
+        if (keyInput) keyInput.value = '';
+        const preloadEl = document.getElementById('setupPreloadToggle');
+        if (preloadEl) preloadEl.checked = false;
+        intelArticlePreloadEnabled = false;
+        setWizardBanner((res && res.message) || 'All local TradeBot0 data deleted.', 'success');
+        if (typeof pollBackend === 'function') pollBackend();
+      } catch (err) {
+        setWizardBanner(`Failed to delete local data: ${err}`, 'error');
+      }
+    }
+  }
+
+  async function openLegalDocModal(docName) {
+    const modal = document.getElementById('legalDocModal');
+    const titleEl = document.getElementById('legalDocModalTitle');
+    const bodyEl = document.getElementById('legalDocModalBody');
+    if (!modal || !titleEl || !bodyEl) return;
+    titleEl.textContent = 'Loading...';
+    bodyEl.textContent = 'Loading document...';
+    modal.style.display = 'flex';
+    modal.classList.remove('modal-closing');
+    void modal.offsetWidth;
+    modal.classList.add('modal-visible');
+    syncAppShellInert();
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_legal_doc === 'function') {
+      try {
+        const res = await window.pywebview.api.get_legal_doc(docName);
+        if (res && res.ok) {
+          titleEl.textContent = res.title || 'Legal Document';
+          bodyEl.textContent = res.content || '';
+        } else {
+          titleEl.textContent = 'Document Unavailable';
+          bodyEl.textContent = (res && res.content) || 'Could not load document.';
+        }
+      } catch (err) {
+        titleEl.textContent = 'Document Unavailable';
+        bodyEl.textContent = `Error: ${err}`;
+      }
+    }
+  }
+
+  function handleLegalOverlayClick(e) {
+    if (e && e.target && e.target.id === 'legalDocModal') {
+      closeLegalDocModal();
+    }
+  }
+
+  function closeLegalDocModal() {
+    const modal = document.getElementById('legalDocModal');
+    if (!modal) return;
+    modal.classList.remove('modal-visible');
+    modal.classList.add('modal-closing');
+    syncAppShellInert();
+    setTimeout(() => {
+      if (!modal.classList.contains('modal-visible')) {
+        modal.style.display = 'none';
+        modal.classList.remove('modal-closing');
+      }
+    }, 220);
+  }
+
   async function handleAiPrefsChanged() {
     const modelSel = document.getElementById('setupGeminiModelSelect');
     const preloadEl = document.getElementById('setupPreloadToggle');
     const model = modelSel ? String(modelSel.value || '').trim() : null;
-    const preloadArticles = preloadEl ? Boolean(preloadEl.checked) : true;
+    const preloadArticles = preloadEl ? Boolean(preloadEl.checked) : false;
     const wasEnabled = intelArticlePreloadEnabled;
     intelArticlePreloadEnabled = preloadArticles;
     wizardPrefsDirty = true;
@@ -7995,6 +8200,15 @@ void main() {
   window.switchSetupTab = switchSetupTab;
   window.selectBackdropOption = selectBackdropOption;
   window.handleAiPrefsChanged = handleAiPrefsChanged;
+  window.continueWithoutApiKey = continueWithoutApiKey;
+  window.confirmRemoveApiKey = confirmRemoveApiKey;
+  window.requestDeleteAllData = requestDeleteAllData;
+  window.closeDeleteDataModal = closeDeleteDataModal;
+  window.handleDeleteDataOverlayClick = handleDeleteDataOverlayClick;
+  window.confirmDeleteAllLocalData = confirmDeleteAllLocalData;
+  window.openLegalDocModal = openLegalDocModal;
+  window.closeLegalDocModal = closeLegalDocModal;
+  window.handleLegalOverlayClick = handleLegalOverlayClick;
   window.openStrategyDetailModal = openStrategyDetailModal;
   window.closeStrategyDetailModal = closeStrategyDetailModal;
   window.handleStrategyDetailOverlayClick = handleStrategyDetailOverlayClick;

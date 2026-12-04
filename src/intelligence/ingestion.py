@@ -27,7 +27,7 @@ from src.intelligence.gemini_client import GeminiClient
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 TradeBot0-Intelligence/1.0"
-SEC_EDGAR_USER_AGENT = "TradeBot0/2.5 (contact@tradebot0.local)"
+SEC_EDGAR_USER_AGENT = "TradeBot0 will095614@gmail.com"
 DEFAULT_MAX_ARTICLE_AGE_HOURS: float = 48.0
 
 # [R3] Comprehensive Multi-Domain Feed Registry

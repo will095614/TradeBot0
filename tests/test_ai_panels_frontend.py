@@ -49,7 +49,8 @@ def test_wizard_key_cards_plain_wording_and_links():
     for url in _REMOVED_KEY_URLS:
         assert url not in html
     assert "Get a key" in html
-    assert "One key is all you need." in html
+    assert "Optional: stored locally with Windows DPAPI encryption." in html
+    assert "Optional" in html
     assert "Start with one key if you like" not in html
     assert "multi-provider" not in html
     assert html.count('class="setup-key-help"') == 1
@@ -95,9 +96,9 @@ def test_save_toasts_and_stage_labels_plain_wording():
     assert '"Gemini AI connected."' in dash
 
 
-def test_dock_gear_tooltip_is_ai_services():
+def test_dock_gear_tooltip_is_settings_and_legal():
     html = _html()
-    assert 'title="AI Services"' in html
+    assert 'title="Settings, Data &amp; Legal"' in html
     assert "API Credentials &amp; Gateway Settings" not in html
 
 

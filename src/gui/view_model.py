@@ -962,7 +962,7 @@ def _build_engine_view_model_impl(engine: Any, rankings: List[Any], gen: int) ->
             "fitness": fz(top.fitness_score),
             "win_rate_pct": fz(top.win_rate_pct),
             "closed_trades": int(top.closed_trades),
-            "status": "Hourly Leader (Active Dispatch)",
+            "status": "Hourly Leader (Simulated)",
         }
     else:
         raw_champ = dict(engine.tv_champion)

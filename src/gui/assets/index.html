@@ -10,9 +10,10 @@
 </style>
 </head>
 <body class="ss-stage-host lg-stage" data-wallpaper="obsidian">
+  <a href="#mainArenaContent" class="skip-link">Skip to arena content</a>
   <!-- Multi-Wallpaper Volumetric Background Stage (.lg-ambient-field) -->
   <div class="lg-ambient-field" id="lgAmbientField" aria-hidden="true">
-    <div class="lg-ambient-grainient" id="lgAmbientGrainient" aria-hidden="true"></div>
+    <div class="lg-ambient-mist" id="lgAmbientMist" aria-hidden="true"></div>
     <canvas class="lg-ambient-shader" id="lgAmbientShaderCanvas" aria-hidden="true"></canvas>
     <div class="lg-ambient-blur-layer">
       <div class="lg-ambient-blob lg-ambient-blob--1"></div>
@@ -37,7 +38,7 @@
           <span class="lg-orbit-ring lg-orbit-ring--3"></span>
         </div>
         <div class="splash-icon">
-          <svg class="splash-svg-icon" viewBox="0 0 24 24" width="34" height="34" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg class="splash-svg-icon" viewBox="0 0 24 24" width="34" height="34" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="url(#splashZapGrad)" stroke="#00F2FE" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
             <defs>
               <linearGradient id="splashZapGrad" x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
@@ -65,7 +66,7 @@
         </div>
       </div>
       <div class="splash-footer-note">
-        <span class="live-dot" style="margin-right:7px;"></span>
+        <span class="live-dot" style="margin-right:7px;" aria-hidden="true"></span>
         <span id="splashFooterNoteText">Simulating 120m Orderflow &amp; Initializing Arena Engine...</span>
       </div>
     </div>
@@ -116,7 +117,7 @@
        Tier 2: 3-Zone Trading Stage (Telemetry Tubes | Chart Slab | Orderflow Tape)
        Tier 3: Autonomous Strategy Execution Deck
        ======================================================================== -->
-  <div class="app-shell">
+  <div class="app-shell" id="mainArenaContent" tabindex="-1">
 
     <!-- TIER 1: FLOATING 3-POD SPATIAL CAPSULE DOCK -->
     <header class="spatial-dock-bar">
@@ -131,23 +132,23 @@
           <div class="app-wordmark">
             <span class="wordmark-main">TradeBot0</span>
           </div>
-          <span class="title-sub" id="sourceSubtitle">Realtime Stream · $500,000 Arena Pool</span>
+          <span class="title-sub" id="sourceSubtitle">Simulated · $500,000 Virtual Pool</span>
         </div>
         <div id="liveBadge" class="brand-badge ss-badge lg-island-pill" data-lead>
-          <span class="pulse-dot ss-badge__dot"></span>
-          <span id="liveStatusText" class="ss-badge__label">Live 24/7</span>
+          <span class="pulse-dot ss-badge__dot" aria-hidden="true"></span>
+          <span id="liveStatusText" class="ss-badge__label">Live Quotes · Paper</span>
           <span class="lg-wave-bars" aria-hidden="true">
             <i></i><i></i><i></i><i></i>
           </span>
         </div>
-        <div class="iso-clock-pill lg-pill num" id="isoClockPill" title="Realtime UI Master Clock">
+        <div class="iso-clock-pill lg-pill num" id="isoClockPill" title="Arena Master Clock">
           <svg class="ss-svg-icon clock-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="8" cy="8.5" r="5.5"></circle>
             <path d="M8 5.5v3l2 1.2"></path>
             <path d="M6.5 1.5h3"></path>
           </svg>
           <span id="isoClockDisplay">00:00:00</span>
-          <span class="clock-cadence-badge">LIVE</span>
+          <span class="clock-cadence-badge">PAPER</span>
         </div>
       </div>
 
@@ -194,7 +195,7 @@
             </div>
           </div>
           <strong id="countdownLabel" class="evolve-timer">06:00:00</strong>
-          <button class="lg-switch" data-on="true" onclick="toggleAutoEvolve()" id="autoEvolveToggleBtn" title="Click to toggle auto evolution">
+          <button type="button" class="lg-switch" data-on="true" onclick="toggleAutoEvolve()" id="autoEvolveToggleBtn" role="switch" aria-checked="true" aria-label="Auto evolution cycle" title="Click to toggle auto evolution">
             <span class="lg-switch__thumb" aria-hidden="true"></span>
             <span class="lg-switch__label" id="autoEvolveLabelText">Active</span>
           </button>
@@ -202,7 +203,7 @@
 
         <div class="ss-seg lg-seg" style="--n:2;" data-active-idx="0" id="mainViewSeg">
           <span class="ss-seg__thumb lg-seg__thumb" aria-hidden="true"></span>
-          <button class="view-btn ss-seg__option active" id="btnViewArena" data-on onclick="switchMainView('arena')" title="Trading Arena (Press 1)">
+          <button type="button" class="view-btn ss-seg__option active" id="btnViewArena" data-on onclick="switchMainView('arena')" title="Trading Arena (Press 1)">
             <svg class="ss-svg-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M2 13.5h12"></path>
               <path d="M4.5 11V6"></path>
@@ -211,7 +212,7 @@
             </svg>
             <span>Arena</span>
           </button>
-          <button class="view-btn ss-seg__option" id="btnViewIntel" onclick="switchMainView('intel')" title="Market Intelligence (Press 2)">
+          <button type="button" class="view-btn ss-seg__option" id="btnViewIntel" onclick="switchMainView('intel')" title="Market Intelligence (Press 2)">
             <svg class="ss-svg-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="8" cy="8" r="6"></circle>
               <path d="M2 8h12"></path>
@@ -221,13 +222,13 @@
           </button>
         </div>
 
-        <button class="btn btn-primary lg-btn lg-btn--primary metal-fx-cta" onclick="triggerEvolution()" title="Trigger tournament selection and crossover mutation now (Press E)">
+        <button type="button" class="btn btn-primary lg-btn lg-btn--primary metal-fx-cta" onclick="triggerEvolution()" title="Trigger tournament selection and crossover mutation now (Press E)">
           <svg class="ss-svg-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 1.5L3.5 9h4.5l-1 5.5L12.5 7H8l1-5.5z"></path>
           </svg>
           <span>Evolve</span>
         </button>
-        <button class="btn lg-btn" id="pauseBtn" onclick="togglePause()" title="Pause or Resume Live Feed (Press Space)">
+        <button type="button" class="btn lg-btn" id="pauseBtn" onclick="togglePause()" title="Pause or Resume Live Feed (Press Space)">
           <span class="icon-morph-wrap" aria-hidden="true">
             <svg class="ss-svg-icon icon-morph-a" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <path d="M5.5 3.5v9M10.5 3.5v9"></path>
@@ -238,10 +239,10 @@
           </span>
           <span class="action-swap-label">Pause Feed</span>
         </button>
-        <button class="btn lg-btn" onclick="requestResetArena()" title="Reset all competitor portfolios to $100,000.00 cash">
+        <button type="button" class="btn lg-btn" onclick="requestResetArena()" title="Reset all simulated competitor portfolios to $100,000.00 virtual cash">
           <span>Reset</span>
         </button>
-        <button class="btn btn-icon-only lg-btn" onclick="toggleFullscreen()" title="Toggle Fullscreen Mode (F11)">
+        <button type="button" class="btn btn-icon-only lg-btn" onclick="toggleFullscreen()" title="Toggle Fullscreen Mode (F11)" aria-label="Toggle Fullscreen Mode">
           <svg class="ss-svg-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2.5 6V2.5H6"></path>
             <path d="M10 2.5h3.5V6"></path>
@@ -249,19 +250,19 @@
             <path d="M6 13.5H2.5V10"></path>
           </svg>
         </button>
-        <button class="btn btn-icon-only lg-btn" id="btnPrivateBalance" onclick="togglePrivateBalance()" title="Toggle Private Balance Mask (Shift+P)" aria-pressed="false">
+        <button type="button" class="btn btn-icon-only lg-btn" id="btnPrivateBalance" onclick="togglePrivateBalance()" title="Toggle Private Balance Mask (Shift+P)" aria-label="Toggle Private Balance Mask" aria-pressed="false">
           <svg class="ss-svg-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"></path>
             <circle cx="8" cy="8" r="2"></circle>
           </svg>
         </button>
-        <button class="btn btn-icon-only lg-btn" id="btnOpenSettings" onclick="openSetupWizardModal()" title="AI Services">
+        <button type="button" class="btn btn-icon-only lg-btn" id="btnOpenSettings" onclick="openSetupWizardModal()" title="Settings, Data &amp; Legal" aria-label="Settings, Data and Legal">
           <svg class="ss-svg-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
           </svg>
         </button>
-        <button class="btn lg-btn lg-btn--power" id="btnShutdown" onclick="requestShutdown()" title="Shutdown Arena (Save &amp; Exit)">
+        <button type="button" class="btn lg-btn lg-btn--power" id="btnShutdown" onclick="requestShutdown()" title="Shutdown Arena (Save &amp; Exit)">
           <svg class="ss-svg-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M8 2v5"></path>
             <path d="M4.5 4.2a5.5 5.5 0 1 0 7 0"></path>
@@ -384,7 +385,7 @@
               <div class="macro-catalyst-action-row" id="macroCatalystActionRow">
                 <span class="catalyst-impact-pill info" id="macroCatalystImpact">5 Strategies Bidirectional &middot; Standard Risk</span>
               </div>
-              <div class="macro-catalyst-summary" id="macroCatalystSummary">Waiting for verified catalyst telemetry from the Gemini intelligence digest.</div>
+              <div class="macro-catalyst-summary" id="macroCatalystSummary">Waiting for recent news telemetry from the Gemini intelligence digest.</div>
             </div>
 
             <div class="macro-headline-wrap">
@@ -438,8 +439,8 @@
                 </div>
                 <div class="seg-control ss-seg lg-seg" style="--n:2; --active-idx:0;" data-active-idx="0" id="scaleModeSeg">
                   <span class="ss-seg__thumb lg-seg__thumb" aria-hidden="true"></span>
-                  <button class="seg-btn ss-seg__option active" id="btnScaleAuto" data-on onclick="setScaleMode('auto')" title="Focus on visible candle action (Press F)">Focus</button>
-                  <button class="seg-btn ss-seg__option" id="btnScaleFull" onclick="setScaleMode('full')" title="Include distant bracket orders (Press F)">Full</button>
+                  <button type="button" class="seg-btn ss-seg__option active" id="btnScaleAuto" data-on onclick="setScaleMode('auto')" title="Focus on visible candle action (Press F)">Focus</button>
+                  <button type="button" class="seg-btn ss-seg__option" id="btnScaleFull" onclick="setScaleMode('full')" title="Include distant bracket orders (Press F)">Full</button>
                 </div>
                 <div class="chart-legend-strip lg-pill">
                   <span class="legend-item"><i class="legend-swatch" style="background:#FFD60A"></i>MEAN</span>
@@ -453,7 +454,7 @@
               </div>
             </div>
             <div class="canvas-wrap" id="priceCanvasWrap" data-cursor="crosshair">
-              <canvas id="priceCanvas"></canvas>
+              <canvas id="priceCanvas" role="img" aria-label="ETH-USDT candlestick price chart with active simulated strategy brackets"></canvas>
               <div id="priceTooltip" class="chart-tooltip lg-glass num"></div>
             </div>
           </div>
@@ -518,15 +519,15 @@
               <table id="leaderboardTable">
                 <thead>
                   <tr>
-                    <th class="sort-th" style="width:28px;" data-sort-key="rank" onclick="setLeaderboardSort('rank')" title="Sort by rank">#<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="sort-th" style="width:28px;" data-sort-key="rank" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('rank')" title="Sort by rank">#<span class="sort-chevron" aria-hidden="true"></span></th>
                     <th style="width:56px;">Strat</th>
-                    <th class="text-right sort-th sort-th--active" style="width:60px;" data-sort-key="equity" onclick="setLeaderboardSort('equity')" title="Sort by equity">Equity<span class="sort-chevron" aria-hidden="true"></span></th>
-                    <th class="text-right sort-th" style="width:46px;" data-sort-key="roi_pct" onclick="setLeaderboardSort('roi_pct')" title="Sort by ROI">ROI<span class="sort-chevron" aria-hidden="true"></span></th>
-                    <th class="text-right sort-th" style="width:52px;" data-sort-key="unrealized_pnl" onclick="setLeaderboardSort('unrealized_pnl')" title="Sort by unrealized PnL">UPnL<span class="sort-chevron" aria-hidden="true"></span></th>
-                    <th class="text-right sort-th" style="width:52px;" data-sort-key="max_dd_pct" onclick="setLeaderboardSort('max_dd_pct')" title="Sort by Max Drawdown">MaxDD<span class="sort-chevron" aria-hidden="true"></span></th>
-                    <th class="text-right sort-th" style="width:46px;" data-sort-key="win_rate_pct" onclick="setLeaderboardSort('win_rate_pct')" title="Sort by Win Rate">Win%<span class="sort-chevron" aria-hidden="true"></span></th>
-                    <th class="text-right sort-th" style="width:42px;" data-sort-key="sharpe" onclick="setLeaderboardSort('sharpe')" title="Sort by Sharpe">Shp<span class="sort-chevron" aria-hidden="true"></span></th>
-                    <th class="text-right sort-th" style="width:40px;" data-sort-key="fitness" onclick="setLeaderboardSort('fitness')" title="Sort by Fitness">Fit<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th sort-th--active" style="width:60px;" data-sort-key="equity" tabindex="0" role="button" aria-sort="descending" onclick="setLeaderboardSort('equity')" title="Sort by equity">Equity<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th" style="width:46px;" data-sort-key="roi_pct" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('roi_pct')" title="Sort by ROI">ROI<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th" style="width:52px;" data-sort-key="unrealized_pnl" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('unrealized_pnl')" title="Sort by unrealized PnL">UPnL<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th" style="width:52px;" data-sort-key="max_dd_pct" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('max_dd_pct')" title="Sort by Max Drawdown">MaxDD<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th" style="width:46px;" data-sort-key="win_rate_pct" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('win_rate_pct')" title="Sort by Win Rate">Win%<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th" style="width:42px;" data-sort-key="sharpe" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('sharpe')" title="Sort by Sharpe">Shp<span class="sort-chevron" aria-hidden="true"></span></th>
+                    <th class="text-right sort-th" style="width:40px;" data-sort-key="fitness" tabindex="0" role="button" aria-sort="none" onclick="setLeaderboardSort('fitness')" title="Sort by Fitness">Fit<span class="sort-chevron" aria-hidden="true"></span></th>
                   </tr>
                 </thead>
                 <tbody id="leaderboardBody"></tbody>
@@ -615,7 +616,7 @@
             <div class="panel-title">
               <span class="lg-crystal-orb lg-crystal-orb--emerald" aria-hidden="true"></span>
               <span class="matrix-title-main">Autonomous Strategy Execution Matrix</span>
-              <span class="panel-subtitle num matrix-subtitle">5 Parallel Competitors · Real-Time Strategy Telemetry · $100,000 Baseline Each</span>
+              <span class="panel-subtitle num matrix-subtitle">5 Parallel Competitors · Simulated Strategy Telemetry · $100,000 Virtual Each</span>
             </div>
             <div class="panel-tools">
               <!-- Segmented controller hidden to streamline view while preserving DOM ID contract -->
@@ -746,7 +747,7 @@
               </div>
               <div class="intel-metric lg-glass lg-spot-card">
                 <span class="intel-metric-lbl">Commander Confidence</span>
-                <span class="intel-metric-val num" id="macroHubConfidence">85%</span>
+                <span class="intel-metric-val num" id="macroHubConfidence">--</span>
                 <span class="intel-metric-sub num" id="macroHubLastEval">Last Eval: Continuous</span>
               </div>
               <div class="intel-metric lg-glass lg-spot-card">
@@ -780,18 +781,18 @@
                   <path d="M10.5 10.5L14 14"></path>
                 </svg>
               </button>
-              <input type="text" class="intel-search-input" id="intelSearchInput" placeholder="Filter events..." autocomplete="off" spellcheck="false" />
+              <input type="text" class="intel-search-input" id="intelSearchInput" placeholder="Filter events..." aria-label="Filter intelligence events" autocomplete="off" spellcheck="false" />
               <button type="button" class="intel-search-clear" id="btnIntelSearchClear" onclick="clearIntelSearch()" title="Clear filter" aria-label="Clear filter">
                 <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                   <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
                 </svg>
               </button>
             </div>
-            <span id="intelEventCountLabel" class="intel-count-badge lg-pill num">5 Curated Events</span>
+            <span id="intelEventCountLabel" class="intel-count-badge lg-pill num">Waiting for events</span>
             <div class="ss-seg lg-seg intel-sort-seg" style="--n:2;" data-active-idx="0" id="intelSortSeg" role="group" aria-label="Sort events">
               <span class="ss-seg__thumb lg-seg__thumb" aria-hidden="true"></span>
-              <button class="seg-btn ss-seg__option active" id="intelSortTime" data-on onclick="setIntelSortMode('time')" title="Sort by time">Time</button>
-              <button class="seg-btn ss-seg__option" id="intelSortImpact" onclick="setIntelSortMode('impact')" title="Sort by impact">Impact</button>
+              <button type="button" class="seg-btn ss-seg__option active" id="intelSortTime" data-on onclick="setIntelSortMode('time')" title="Sort by time">Time</button>
+              <button type="button" class="seg-btn ss-seg__option" id="intelSortImpact" onclick="setIntelSortMode('impact')" title="Sort by impact">Impact</button>
             </div>
           </div>
         </div>
@@ -822,14 +823,14 @@
       </section>
     </main>
     </div>
-    <div id="chartNotificationContainer" class="chart-notification-container toast-stack-host"></div>
+    <div id="chartNotificationContainer" class="chart-notification-container toast-stack-host" role="status" aria-live="polite"></div>
   </div>
 
   <!-- Google Gemini AI Credentials Setup Wizard Modal -->
   <div class="ss-modal-overlay setup-wizard-overlay" id="setupWizardModal" style="display:none;" onclick="handleWizardOverlayClick(event)">
     <div class="ss-modal setup-wizard-modal lg-glass lg-spot-card" role="dialog" aria-modal="true" aria-labelledby="setupWizardTitle">
-      <button class="ss-modal-close" onclick="requestCloseSetupWizardModal()" id="btnWizardClose" title="Close &amp; Return to Arena" aria-label="Close">
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <button type="button" class="ss-modal-close" onclick="requestCloseSetupWizardModal()" id="btnWizardClose" title="Close &amp; Return to Arena" aria-label="Close settings">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M3 3l10 10M13 3L3 13"></path>
         </svg>
       </button>
@@ -838,12 +839,12 @@
 
       <div class="setup-wizard-header">
         <div class="setup-wizard-badge">
-          <span class="console-sigil num">&gt;_</span>
-          <span>CONFIGURATION &amp; CREDENTIALS</span>
+          <span class="console-sigil num" aria-hidden="true">&gt;_</span>
+          <span>SETTINGS, CREDENTIALS &amp; LEGAL</span>
         </div>
-        <h2 class="ss-modal-title" id="setupWizardTitle">TradeBot0 AI Setup</h2>
+        <h2 class="ss-modal-title" id="setupWizardTitle">TradeBot0 Setup</h2>
         <p class="ss-modal-desc">
-          Add your Google Gemini API key so TradeBot0 can read the news and judge the market.
+          Optionally add your Google Gemini API key for AI news analysis, or continue without a key in Standby / Pure Math mode.
         </p>
       </div>
 
@@ -851,21 +852,22 @@
         <div class="setup-tab-bar" role="tablist" aria-label="Settings tabs">
           <button type="button" class="setup-tab-btn is-active" id="btnSetupTabAi" onclick="switchSetupTab('ai')" role="tab" aria-selected="true">AI &amp; Model</button>
           <button type="button" class="setup-tab-btn" id="btnSetupTabAppearance" onclick="switchSetupTab('appearance')" role="tab" aria-selected="false">Appearance</button>
+          <button type="button" class="setup-tab-btn" id="btnSetupTabLegal" onclick="switchSetupTab('legal')" role="tab" aria-selected="false">Data &amp; Legal</button>
         </div>
 
         <div class="setup-wizard-column">
-          <div id="setupTabAi" class="setup-tab-pane is-active">
-            <div class="setup-keys-intro">One key is all you need.</div>
+          <div id="setupTabAi" class="setup-tab-pane is-active" role="tabpanel" aria-labelledby="btnSetupTabAi">
+            <div class="setup-keys-intro">Optional: stored locally with Windows DPAPI encryption.</div>
             <!-- Google Gemini -->
             <div class="setup-provider-card">
               <div class="setup-provider-meta">
-                <span class="setup-provider-name">Google Gemini API Key<button type="button" class="setup-key-help" aria-label="What is this API key for?">?<span class="setup-key-help-popup">Lets TradeBot0 ask Gemini to read the news and judge the market.</span></button></span>
+                <span class="setup-provider-name">Google Gemini API Key (Optional)<button type="button" class="setup-key-help" aria-label="What is this API key for?">?<span class="setup-key-help-popup">Lets TradeBot0 ask Gemini to read the news and judge the market. Optional — Pure Math strategies run without it.</span></button></span>
                 <span class="setup-provider-hint">News reading and market analysis. <a class="setup-key-link" href="#" onclick="openProviderKeyPage('https://aistudio.google.com/apikey'); return false;">Get a key</a></span>
               </div>
               <div class="setup-input-group">
-                <input type="password" id="keyGemini" class="setup-key-input num" placeholder="AIzaSy..." autocomplete="off" spellcheck="false" />
-                <button type="button" class="setup-eye-btn" onclick="toggleKeyVisibility('keyGemini', this)" title="Show / Hide Key">
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 8s2.5-5 6.5-5 6.5 5 6.5 5-2.5 5-6.5 5-6.5-5-6.5-5z"></path><circle cx="8" cy="8" r="2.5"></circle></svg>
+                <input type="password" id="keyGemini" class="setup-key-input num" placeholder="AIzaSy... (optional)" aria-label="Google Gemini API Key" autocomplete="off" spellcheck="false" />
+                <button type="button" class="setup-eye-btn" onclick="toggleKeyVisibility('keyGemini', this)" title="Show / Hide Key" aria-label="Toggle API key visibility">
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 8s2.5-5 6.5-5 6.5 5 6.5 5-2.5 5-6.5 5-6.5-5-6.5-5z"></path><circle cx="8" cy="8" r="2.5"></circle></svg>
                 </button>
                 <button type="button" class="btn lg-btn setup-test-btn" id="btnTestGemini" onclick="testProviderKey('gemini')">
                   <span>Test</span>
@@ -887,25 +889,25 @@
               </div>
               <div class="setup-pref-item setup-pref-item--toggle">
                 <label class="setup-pref-label" for="setupPreloadToggle">Background Article Preload</label>
-                <label class="setup-pref-toggle">
-                  <input type="checkbox" id="setupPreloadToggle" onchange="handleAiPrefsChanged()" checked />
-                  <span class="setup-pref-toggle-text">Preload articles while collapsed</span>
+                <label class="setup-pref-toggle" title="Preloading sends additional background requests and uses more Gemini API quota">
+                  <input type="checkbox" id="setupPreloadToggle" onchange="handleAiPrefsChanged()" />
+                  <span class="setup-pref-toggle-text">Preload articles (uses extra quota)</span>
                 </label>
               </div>
             </div>
           </div>
 
-          <div id="setupTabAppearance" class="setup-tab-pane" style="display:none;">
+          <div id="setupTabAppearance" class="setup-tab-pane" role="tabpanel" aria-labelledby="btnSetupTabAppearance" style="display:none;">
             <div class="setup-keys-intro">Choose your arena visual backdrop mode.</div>
             <div class="backdrop-radio-grid">
               <button type="button" class="backdrop-radio-card is-selected" id="backdropCardShader" onclick="selectBackdropOption('shader')">
                 <span class="backdrop-swatch backdrop-swatch--shader" aria-hidden="true"></span>
-                <span class="backdrop-card-title">HorizonX Shader</span>
-                <span class="backdrop-card-desc">WebGL silver stream</span>
+                <span class="backdrop-card-title">Ambient Stream</span>
+                <span class="backdrop-card-desc">WebGL ribbon mist</span>
               </button>
-              <button type="button" class="backdrop-radio-card" id="backdropCardGrainient" onclick="selectBackdropOption('grainient')">
-                <span class="backdrop-swatch backdrop-swatch--grainient" aria-hidden="true"></span>
-                <span class="backdrop-card-title">Grainient Obsidian</span>
+              <button type="button" class="backdrop-radio-card" id="backdropCardMist" onclick="selectBackdropOption('mist')">
+                <span class="backdrop-swatch backdrop-swatch--mist" aria-hidden="true"></span>
+                <span class="backdrop-card-title">Obsidian Mist</span>
                 <span class="backdrop-card-desc">Layered static mist</span>
               </button>
               <button type="button" class="backdrop-radio-card" id="backdropCardMinimal" onclick="selectBackdropOption('minimal')">
@@ -913,6 +915,31 @@
                 <span class="backdrop-card-title">Minimal Obsidian</span>
                 <span class="backdrop-card-desc">Zero GPU backdrop</span>
               </button>
+            </div>
+          </div>
+
+          <div id="setupTabLegal" class="setup-tab-pane" role="tabpanel" aria-labelledby="btnSetupTabLegal" style="display:none;">
+            <div class="setup-data-card">
+              <div class="setup-data-head">
+                <span class="setup-data-title">Your Local Data</span>
+                <span class="setup-data-sub">Simulation only — no account, no cloud sync.</span>
+              </div>
+              <div class="setup-data-actions">
+                <button type="button" class="btn lg-btn setup-data-btn" id="btnRemoveApiKey" onclick="confirmRemoveApiKey()">Remove API Key</button>
+                <button type="button" class="btn lg-btn setup-data-btn setup-data-btn--danger" id="btnDeleteAllData" onclick="requestDeleteAllData()">Delete All Local Data</button>
+              </div>
+            </div>
+            <div class="setup-legal-card">
+              <div class="setup-data-head">
+                <span class="setup-data-title">About &amp; Legal</span>
+                <span class="setup-data-sub">Developer: will095614 · MIT License</span>
+              </div>
+              <div class="setup-legal-links">
+                <button type="button" class="btn lg-btn setup-legal-btn" onclick="openLegalDocModal('privacy')">Privacy Policy</button>
+                <button type="button" class="btn lg-btn setup-legal-btn" onclick="openLegalDocModal('terms')">Terms of Service</button>
+                <button type="button" class="btn lg-btn setup-legal-btn" onclick="openLegalDocModal('licenses')">Third-Party Licenses</button>
+                <button type="button" class="btn lg-btn setup-legal-btn" onclick="openProviderKeyPage('https://github.com/will095614/TradeBot0/issues')">Support / Issues</button>
+              </div>
             </div>
           </div>
 
@@ -935,7 +962,10 @@
       </div>
 
       <div class="setup-wizard-actions">
-        <button class="btn lg-btn lg-btn--primary metal-fx-cta" id="btnSaveAndLaunch" onclick="saveAndLaunch()">
+        <button type="button" class="btn lg-btn setup-standby-btn" id="btnContinueStandby" onclick="continueWithoutApiKey()">
+          <span>Continue Without Key</span>
+        </button>
+        <button type="button" class="btn lg-btn lg-btn--primary metal-fx-cta" id="btnSaveAndLaunch" onclick="saveAndLaunch()">
           <span>Save &amp; Launch Arena</span>
         </button>
       </div>
@@ -1012,7 +1042,7 @@
         </div>
         <h2 class="ss-modal-title" id="resetModalTitle">Reset Quant Arena Session</h2>
         <p class="ss-modal-desc">
-          Are you sure you want to reset all competitor portfolios back to $100,000.00 cash, purge current orders, and re-initialize orderflow?
+          Reset all simulated competitor portfolios to $100,000.00 virtual cash, purge current simulated orders, and clear local arena runtime state?
         </p>
       </div>
 
@@ -1020,7 +1050,7 @@
         <svg class="ss-svg-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 3v5M8 11.5v1M15 8A7 7 0 1 1 1 8a7 7 0 0 1 14 0z"></path>
         </svg>
-        <span>This will clear active trade telemetry, leaderboard standings, and genetic evolution.</span>
+        <span>This resets simulated telemetry, leaderboard standings, and evolution while keeping your saved API key and preferences. Use Delete All Local Data in Settings &rarr; Data &amp; Legal to wipe everything.</span>
       </div>
 
       <div class="ss-modal-actions">
@@ -1120,7 +1150,7 @@
           <span>Session Equity Curve</span>
           <span class="num" id="stratDetailCurveHover">Hover curve to inspect</span>
         </div>
-        <svg class="strat-detail-curve-svg" id="stratDetailCurveSvg" viewBox="0 0 460 110" preserveAspectRatio="none"></svg>
+        <svg class="strat-detail-curve-svg" id="stratDetailCurveSvg" viewBox="0 0 460 110" preserveAspectRatio="none" role="img" aria-label="Strategy equity curve"></svg>
       </div>
       <div class="strat-detail-section-head"><span>Active Genome Parameters</span></div>
       <div class="strat-detail-genome-grid num" id="stratDetailGenomeGrid"></div>
@@ -1134,6 +1164,48 @@
     </div>
   </div>
 
+  <!-- Legal Document Reader Modal -->
+  <div class="ss-modal-overlay" id="legalDocModal" style="display:none;" onclick="handleLegalOverlayClick(event)">
+    <div class="ss-modal lg-glass lg-spot-card legal-doc-modal" role="dialog" aria-modal="true" aria-labelledby="legalDocModalTitle">
+      <button type="button" class="ss-modal-close" onclick="closeLegalDocModal()" aria-label="Close legal document">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M3 3l10 10M13 3L3 13"></path>
+        </svg>
+      </button>
+      <div class="legal-doc-head">
+        <span class="console-sigil num" aria-hidden="true">&gt;_</span>
+        <h2 class="ss-modal-title" id="legalDocModalTitle">Legal Document</h2>
+      </div>
+      <pre class="legal-doc-body scroll-area-faded" id="legalDocModalBody" tabindex="0"></pre>
+      <div class="legal-doc-foot">
+        <button type="button" class="modal-act-btn modal-act-ghost" onclick="closeLegalDocModal()">
+          <span>Close</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete All Local Data Confirmation Modal -->
+  <div class="ss-modal-overlay" id="deleteDataConfirmModal" style="display:none;" onclick="handleDeleteDataOverlayClick(event)">
+    <div class="ss-modal lg-glass lg-spot-card" role="dialog" aria-modal="true" aria-labelledby="deleteDataModalTitle">
+      <div class="ss-modal-ambient-glow ss-modal-glow--amber" aria-hidden="true"></div>
+      <div class="ss-modal-hero">
+        <h2 class="ss-modal-title" id="deleteDataModalTitle">Delete All Local Data?</h2>
+        <p class="ss-modal-desc">
+          This removes your encrypted Gemini API key, resets preferences, clears simulated arena state, and deletes stored journals and intel caches.
+        </p>
+      </div>
+      <div class="ss-modal-actions">
+        <button type="button" class="modal-act-btn modal-act-danger" id="btnConfirmDeleteData" onclick="confirmDeleteAllLocalData()">
+          <span>Delete All Local Data</span>
+        </button>
+        <button type="button" class="modal-act-btn modal-act-ghost" onclick="closeDeleteDataModal()">
+          <span>Cancel</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Command Palette (Ctrl+K) & Keyboard Shortcuts Cheat Sheet (?) -->
   <div class="ss-modal-overlay cmd-palette-overlay" id="commandPaletteModal" style="display:none;" onclick="handleCmdPaletteOverlayClick(event)">
     <div class="cmd-palette-card lg-glass" id="cmdPaletteCard" role="dialog" aria-modal="true" aria-label="Command Palette">
@@ -1142,7 +1214,7 @@
           <circle cx="7" cy="7" r="4.8"></circle>
           <path d="M10.8 10.8L14 14"></path>
         </svg>
-        <input type="text" class="cmd-palette-input" id="cmdPaletteInput" placeholder="Type a command or search actions..." autocomplete="off" spellcheck="false" />
+        <input type="text" class="cmd-palette-input" id="cmdPaletteInput" placeholder="Type a command or search actions..." aria-label="Command Palette search" autocomplete="off" spellcheck="false" />
         <button type="button" class="cmd-palette-mode-btn" id="btnCmdToggleMode" onclick="toggleCommandPaletteMode()" title="Switch between commands and keyboard shortcuts">Shortcuts</button>
         <kbd class="cmd-palette-kbd">Esc</kbd>
       </div>

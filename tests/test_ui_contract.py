@@ -459,6 +459,8 @@ DOCUMENTED_DECORATIVE_IDS = {
     # carry aria-labelledby="<id>").
     "networkOfflineTitle": "aria-labelledby target of #networkOfflineOverlay",
     "resetModalTitle": "aria-labelledby target of #resetConfirmModal",
+    "deleteDataModalTitle": "aria-labelledby target of #deleteDataConfirmModal",
+    "mainArenaContent": "skip-link landmark target of .app-shell",
     "wizardCloseModalTitle": "aria-labelledby target of #wizardCloseConfirmModal",
     "setupWizardTitle": "aria-labelledby target of #setupWizardModal",
     "shutdownModalTitle": "aria-labelledby target of #shutdownModal",

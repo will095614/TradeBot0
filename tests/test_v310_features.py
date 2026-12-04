@@ -69,7 +69,7 @@ def test_config_manager_ai_preferences_roundtrip(tmp_path):
     assert DEFAULT_GEMINI_MODEL in ALLOWED_GEMINI_MODELS
     cm = ConfigManager(data_dir=tmp_path / "data")
     assert cm.get_gemini_model() == DEFAULT_GEMINI_MODEL
-    assert cm.get_preload_intel_articles() is True
+    assert cm.get_preload_intel_articles() is False
 
     target_model = ALLOWED_GEMINI_MODELS[-1]
     res = cm.set_gemini_model(target_model)
@@ -294,7 +294,7 @@ def test_v310_frontend_dom_css_and_wizard_invariants():
         "setupGeminiModelSelect",
         "setupPreloadToggle",
         "backdropCardShader",
-        "backdropCardGrainient",
+        "backdropCardMist",
         "backdropCardMinimal",
         "strategyDetailModal",
         "stratDetailCurveSvg",
@@ -319,7 +319,7 @@ def test_v310_frontend_dom_css_and_wizard_invariants():
     assert wizard_html.count('class="setup-provider-card"') == 1
     act_start = wizard_html.index('class="setup-wizard-actions"')
     act_block = wizard_html[act_start:act_start + 500]
-    assert act_block.count("<button") == 1
+    assert act_block.count("<button") == 2
 
     # GPU pause selectors: hidden window & reduced motion cover new continuous animations
     hidden_block = css.split("body.window-hidden", 1)[1].split("@media (prefers-reduced-motion: reduce)", 1)[0]

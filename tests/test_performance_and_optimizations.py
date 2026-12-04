@@ -304,7 +304,7 @@ def test_phase1_websocket_feed_parsing_and_fast_path_fallback():
     assert quote.price == Decimal("2645.50")
     assert quote.bid == Decimal("2645.40")
     assert quote.ask == Decimal("2645.60")
-    assert quote.source.startswith("Binance WS")
+    assert quote.source.startswith("Binance WebSocket")
     assert quote.is_offline is False
 
     # Verify LiveArenaEngine uses WebSocket fast-path when connected & fresh (< 3.0s)
@@ -316,7 +316,7 @@ def test_phase1_websocket_feed_parsing_and_fast_path_fallback():
 
     fast_q = engine.fetch_realtime_crypto_quote()
     assert fast_q.price == Decimal("2645.50")
-    assert fast_q.source.startswith("Binance WS")
+    assert fast_q.source.startswith("Binance WebSocket")
 
     # Stale WS (> 3s) with all REST providers failing must report offline,
     # never return the stale WS quote or a cached price as if live.

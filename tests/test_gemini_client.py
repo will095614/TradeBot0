@@ -244,7 +244,12 @@ def test_config_manager_legacy_omniroute_migration_once(tmp_path: Path, monkeypa
     # Simulate old V2 config keys present on disk
     cm.save_config({"has_completed_onboarding": True, "gateway_port": 20128, "configured_providers": ["gemini"]})
 
-    res = cm.migrate_legacy_omniroute_once(legacy_env_path=env_file, legacy_runtime_dir=rt_dir)
+    # Without explicit consent, migration does not touch .env or delete runtime
+    res_no = cm.migrate_legacy_omniroute_once(legacy_env_path=env_file, legacy_runtime_dir=rt_dir, user_consent=False)
+    assert res_no == {"imported_key": False, "cleaned_runtime": False, "skipped_no_consent": True}
+    assert rt_dir.exists()
+
+    res = cm.migrate_legacy_omniroute_once(legacy_env_path=env_file, legacy_runtime_dir=rt_dir, user_consent=True)
     assert res["imported_key"] is True
     assert res["cleaned_runtime"] is True
     assert cm.get_gemini_api_key() == "AIzaSyMigratedKey777"
@@ -258,7 +263,7 @@ def test_config_manager_legacy_omniroute_migration_once(tmp_path: Path, monkeypa
     assert "gateway_port" not in cfg
 
     # Second run is a no-op and won't overwrite a user's cleared key
-    res2 = cm.migrate_legacy_omniroute_once(legacy_env_path=env_file, legacy_runtime_dir=rt_dir)
+    res2 = cm.migrate_legacy_omniroute_once(legacy_env_path=env_file, legacy_runtime_dir=rt_dir, user_consent=True)
     assert res2 == {"imported_key": False, "cleaned_runtime": False}
 
 

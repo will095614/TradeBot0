@@ -263,7 +263,7 @@ class StreamingCryptoFeed:
                 low_24h=low,
                 volume_24h=vol,
                 change_24h_pct=chg,
-                source="Binance WS (Sub-10ms)",
+                source="Binance WebSocket",
                 timestamp=time.time(),
                 is_offline=False,
             )

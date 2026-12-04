@@ -64,6 +64,19 @@ class _SafeRotatingFileHandler(RotatingFileHandler):
                     pass
 
 
+def _redacted_log_label(log_file: Path) -> str:
+    """Returns a display path with the user's home/AppData prefix redacted."""
+    if getattr(sys, "frozen", False):
+        return f"%APPDATA%\\TradeBot0\\logs\\{log_file.name}"
+    try:
+        home = Path.home().resolve()
+        resolved = log_file.resolve()
+        rel = resolved.relative_to(home)
+        return str(Path("~") / rel)
+    except Exception:
+        return log_file.name
+
+
 def configure_logging(log_dir: Optional[Path] = None) -> Path:
     """Configure the root logger. Returns the log directory actually used.
 
@@ -104,5 +117,5 @@ def configure_logging(log_dir: Optional[Path] = None) -> Path:
         handlers.append(logging.NullHandler())
     logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT, handlers=handlers, force=True)
     if file_handler_attached:
-        logging.getLogger("TradeBot0").info("Logging to %s", resolved / LOG_FILENAME)
+        logging.getLogger("TradeBot0").info("Logging to %s", _redacted_log_label(resolved / LOG_FILENAME))
     return resolved

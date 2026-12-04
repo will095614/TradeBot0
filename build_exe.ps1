@@ -24,7 +24,11 @@ try {
     $pyiArgs = @(
         "-m", "PyInstaller",
         "--noconfirm", "--onefile", "--windowed", "--name", "TradeBot0_Arena",
-        "--add-data", "src/gui/assets;src/gui/assets"
+        "--add-data", "src/gui/assets;src/gui/assets",
+        "--add-data", "LICENSE;.",
+        "--add-data", "PRIVACY.md;.",
+        "--add-data", "TERMS.md;.",
+        "--add-data", "THIRD_PARTY_LICENSES.md;."
     )
     if (Test-Path "src/gui/assets/splash_logo.png") {
         $pyiArgs += @("--splash", "src/gui/assets/splash_logo.png")

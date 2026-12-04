@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 import threading
@@ -22,6 +23,7 @@ from src.intelligence.config_manager import (
     ConfigManager,
 )
 from src.intelligence.gemini_client import DEFAULT_GEMINI_BASE_URL, probe_gemini_api_key
+from src.logging_setup import configure_logging, get_log_dir
 from src.update_checker import check_for_updates as _run_update_check
 from src.update_checker import get_manifest_url
 from src.version import APP_VERSION
@@ -226,14 +228,14 @@ def _build_html_template() -> str:
     if not html:
         logger.critical("Failed to load index.html from assets!")
         return "<html><body>Asset loading failed</body></html>"
-    grainient_uri = _load_binary_data_uri("grainient_obsidian.webp", "image/webp")
-    if grainient_uri:
-        css = css.replace("/* __GRAINIENT_OBSIDIAN_DATA_URI__ */", grainient_uri)
+    mist_uri = _load_binary_data_uri("obsidian_mist.webp", "image/webp")
+    if mist_uri:
+        css = css.replace("/* __OBSIDIAN_MIST_DATA_URI__ */", mist_uri)
     else:
         css = (
-            css.replace('url("/* __GRAINIENT_OBSIDIAN_DATA_URI__ */")', "none")
-            .replace("url('/* __GRAINIENT_OBSIDIAN_DATA_URI__ */')", "none")
-            .replace("/* __GRAINIENT_OBSIDIAN_DATA_URI__ */", "none")
+            css.replace('url("/* __OBSIDIAN_MIST_DATA_URI__ */")', "none")
+            .replace("url('/* __OBSIDIAN_MIST_DATA_URI__ */')", "none")
+            .replace("/* __OBSIDIAN_MIST_DATA_URI__ */", "none")
         )
     app_icon_uri = _load_binary_data_uri("app_icon.png", "image/png")
     if app_icon_uri:
@@ -494,25 +496,52 @@ class _ArenaBridgeApi:
         return {"status": "shutting_down", "saved": save_progress}
 
     def open_external_url(self, url: str) -> Dict[str, Any]:
-        """Opens an approved provider key page in the system browser.
-
-        The setup wizard's "Get a key" link allows only the Google Gemini
-        API key page; anything else is refused and never opened. Never raises.
-        """
+        """Opens an approved external URL in the system browser. Never raises."""
         import webbrowser
 
         allowed = {
             "https://aistudio.google.com/apikey",
+            "https://github.com/will095614/TradeBot0",
+            "https://github.com/will095614/TradeBot0/issues",
+            "https://github.com/will095614/TradeBot0/blob/master/PRIVACY.md",
+            "https://github.com/will095614/TradeBot0/blob/master/TERMS.md",
+            "https://github.com/will095614/TradeBot0/blob/master/THIRD_PARTY_LICENSES.md",
         }
         if url not in allowed:
             return {"status": "error", "message": "URL not allowed"}
         try:
             webbrowser.open(url)
-            logger.info("Opened provider key page in system browser: %s", url)
+            logger.info("Opened approved external URL in system browser: %s", url)
             return {"status": "ok", "url": url}
         except Exception as e:
-            logger.error("Failed to open provider key page: %s", e)
+            logger.error("Failed to open external URL: %s", e)
             return {"status": "error", "message": str(e)}
+
+    def get_legal_doc(self, doc_name: str) -> Dict[str, Any]:
+        """Returns bundled Privacy Policy, Terms of Service, or Third-Party Licenses text."""
+        doc_map = {
+            "privacy": ("Privacy Policy", "PRIVACY.md"),
+            "terms": ("Terms of Service & Disclaimer", "TERMS.md"),
+            "licenses": ("Third-Party Licenses & Notices", "THIRD_PARTY_LICENSES.md"),
+            "mit": ("MIT License", "LICENSE"),
+        }
+        key = str(doc_name or "").strip().lower()
+        if key not in doc_map:
+            return {"ok": False, "error": f"Unknown document: {doc_name!r}"}
+        title, filename = doc_map[key]
+        roots = []
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            roots.append(pathlib.Path(meipass))
+        roots.append(pathlib.Path(__file__).resolve().parent.parent.parent)
+        for root in roots:
+            candidate = root / filename
+            if candidate.is_file():
+                try:
+                    return {"ok": True, "title": title, "filename": filename, "content": candidate.read_text(encoding="utf-8")}
+                except Exception as exc:
+                    return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": f"{filename} not found"}
 
     def check_for_updates(self) -> Dict[str, Any]:
         """Checks whether a newer TradeBot0 release is available.
@@ -548,7 +577,7 @@ class _ArenaBridgeApi:
             key_configured = len(active_key) >= 4
             raw_model = cm.sanitize_model_name(cfg.get("gemini_model", DEFAULT_GEMINI_MODEL))
             active_model = raw_model if raw_model in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
-            active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", True), default=True)
+            active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", False), default=False)
             client = getattr(getattr(self._dashboard, "engine", None), "llm_client", None)
             ai_online = bool(getattr(client, "is_gateway_online", False))
             return {
@@ -572,7 +601,7 @@ class _ArenaBridgeApi:
                 "ai_online": False,
                 "gemini_model": ALLOWED_GEMINI_MODELS[0],
                 "allowed_models": list(ALLOWED_GEMINI_MODELS),
-                "preload_intel_articles": True,
+                "preload_intel_articles": False,
             }
 
     def test_api_key(self, provider: str = "gemini", key: Optional[str] = None) -> Dict[str, Any]:
@@ -621,14 +650,14 @@ class _ArenaBridgeApi:
                     return {"ok": False, "error": f"Unsupported Gemini model: {model!r}"}
                 updates["gemini_model"] = candidate
             if preload_articles is not None:
-                updates["preload_intel_articles"] = cm.coerce_bool(preload_articles, default=True)
+                updates["preload_intel_articles"] = cm.coerce_bool(preload_articles, default=False)
             if updates and not cm.save_config(updates):
                 return {"ok": False, "error": "Failed to persist AI preferences."}
 
             cfg = cm.load_config()
             raw_m = cm.sanitize_model_name(cfg.get("gemini_model", DEFAULT_GEMINI_MODEL))
             active_model = raw_m if raw_m in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
-            active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", True), default=True)
+            active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", False), default=False)
             engine = getattr(self._dashboard, "engine", None)
             if engine is not None:
                 client = getattr(engine, "llm_client", None)
@@ -838,7 +867,7 @@ class _ArenaBridgeApi:
                 if validated_model is not None:
                     cfg_updates["gemini_model"] = validated_model
                 if preload_articles is not None:
-                    cfg_updates["preload_intel_articles"] = cm.coerce_bool(preload_articles, default=True)
+                    cfg_updates["preload_intel_articles"] = cm.coerce_bool(preload_articles, default=False)
                 cfg_saved = cm.save_config(cfg_updates)
                 if cfg_saved is False:
                     err_msg = "Failed to save system configuration."
@@ -850,7 +879,7 @@ class _ArenaBridgeApi:
                 active_key = stored_k if stored_k else cm.sanitize_key(os.getenv("GEMINI_API_KEY", ""))
                 raw_m = cm.sanitize_model_name(cfg.get("gemini_model", DEFAULT_GEMINI_MODEL))
                 active_model = raw_m if raw_m in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
-                active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", True), default=True)
+                active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", False), default=False)
 
                 # 3. Apply model & preload BEFORE triggering update_gemini_api_key intel refresh
                 self._set_save_launch_stage("verifying-ai", "Connecting to Gemini AI...", 75, "ai")
@@ -904,9 +933,93 @@ class _ArenaBridgeApi:
                     "message": msg,
                 }
             except Exception as e:
-                logger.error("Error saving Gemini credentials & launching arena: %s", e)
-                self._set_save_launch_stage("failed", str(e), None, "")
-                return {"status": "error", "ok": False, "message": str(e), "ai_online": False}
+                return {
+                    "status": "error",
+                    "ok": False,
+                    "message": str(e),
+                    "ai_online": False,
+                }
+
+    def continue_without_key(
+        self,
+        model: Optional[str] = None,
+        preload_articles: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Completes setup in Pure Math standby mode without storing a Gemini API key."""
+        try:
+            cm = self._dashboard.config_manager
+            updates: Dict[str, Any] = {
+                "has_completed_onboarding": True,
+                "skip_ai_mode": True,
+                "last_setup_ts": time.time(),
+            }
+            if model is not None:
+                candidate = cm.sanitize_model_name(model)
+                if candidate in ALLOWED_GEMINI_MODELS:
+                    updates["gemini_model"] = candidate
+            if preload_articles is not None:
+                updates["preload_intel_articles"] = cm.coerce_bool(preload_articles, default=False)
+            if not cm.save_config(updates):
+                return {"status": "error", "ok": False, "message": "Failed to save setup configuration."}
+            self._dashboard.start_engine_if_needed()
+            engine = getattr(self._dashboard, "engine", None)
+            if engine is not None and hasattr(engine, "_publish_state_snapshot"):
+                engine._publish_state_snapshot()
+            return {
+                "status": "ok",
+                "ok": True,
+                "skip_ai_mode": True,
+                "ai_online": bool(getattr(getattr(engine, "llm_client", None), "is_gateway_online", False)),
+                "gemini_key_configured": cm.has_gemini_api_key(),
+                "message": "Launched in Pure Math standby mode.",
+            }
+        except Exception as e:
+            logger.error("Error continuing without key: %s", e)
+            return {"status": "error", "ok": False, "message": str(e)}
+
+    def remove_api_key(self) -> Dict[str, Any]:
+        """Deletes the stored Gemini API key from disk, env, and active engine memory."""
+        try:
+            cm = self._dashboard.config_manager
+            res = cm.set_gemini_api_key("")
+            if isinstance(res, dict) and res.get("ok") is False:
+                return {"ok": False, "error": res.get("error", "Failed to remove API key.")}
+            cm.save_config({"skip_ai_mode": True})
+            os.environ.pop("GEMINI_API_KEY", None)
+            engine = getattr(self._dashboard, "engine", None)
+            if engine is not None:
+                if hasattr(engine, "update_gemini_api_key"):
+                    engine.update_gemini_api_key("")
+                client = getattr(engine, "llm_client", None)
+                if client is not None:
+                    client.is_gateway_online = False
+                if hasattr(engine, "_publish_state_snapshot"):
+                    engine._publish_state_snapshot()
+            return {
+                "ok": True,
+                "gemini_key_configured": False,
+                "ai_online": False,
+                "message": "Gemini API key removed from local storage and memory.",
+            }
+        except Exception as e:
+            logger.error("Error removing API key: %s", e)
+            return {"ok": False, "error": str(e)}
+
+    def delete_all_local_data(self) -> Dict[str, Any]:
+        """Deletes stored API key, SQLite DB, evolution memory, exports, config, and logs,
+        then rebuilds a clean simulation engine in standby mode."""
+        try:
+            cleared = self._dashboard.wipe_all_local_data()
+            return {
+                "ok": True,
+                "cleared": cleared,
+                "gemini_key_configured": False,
+                "ai_online": False,
+                "message": "All local TradeBot0 data and stored API keys have been deleted.",
+            }
+        except Exception as e:
+            logger.error("Error deleting all local data: %s", e)
+            return {"ok": False, "error": str(e)}
 
 def close_native_splash() -> bool:
     """Closes the PyInstaller native bootloader splash screen if active.
@@ -934,10 +1047,7 @@ class ArenaDashboard:
     def __init__(self, initial_cash: Decimal = Decimal("100000.00")) -> None:
         self.initial_cash = initial_cash
         self.config_manager = ConfigManager()
-        try:
-            self.config_manager.migrate_legacy_omniroute_once()
-        except Exception as e:
-            logger.debug("Legacy config migration check failed: %s", e)
+        # Do not silently migrate ~/.omniroute/.env or delete external directories on startup.
         try:
             _cfg = self.config_manager.load_config()
             _auto_redeploy = bool(_cfg.get("auto_redeploy_when_flat", True))
@@ -1096,6 +1206,90 @@ class ArenaDashboard:
             logger.info("Starting TradeBot0 LiveArenaEngine (ETH/USD) post-onboarding...")
             self.engine.start_live_loop(interval_sec=1.0)
 
+    def wipe_all_local_data(self) -> list[str]:
+        """Deletes all persisted local data (API key, config, DB, memory, exports, logs)
+        and replaces the active engine with a clean Pure Math standby instance."""
+        cleared: list[str] = []
+        with self._reset_lock:
+            old_engine = self.engine
+            old_cadence = getattr(old_engine, "cadence_sec", 1.0)
+            old_engine.stop()
+            if old_engine.worker_thread and old_engine.worker_thread.is_alive():
+                old_engine.worker_thread.join(timeout=3.0)
+
+            db_path = getattr(getattr(old_engine, "storage", None), "db_path", None)
+            try:
+                old_engine.storage.close()
+            except Exception:
+                pass
+
+            history_path = getattr(getattr(old_engine, "evolver", None), "history_path", None)
+            os.environ.pop("GEMINI_API_KEY", None)
+
+            with self.config_manager._io_lock:
+                self.config_manager._config_cache_key = None
+                self.config_manager._config_cache = None
+
+            candidate_files = [self.config_manager.config_file]
+            if db_path:
+                db_p = pathlib.Path(db_path)
+                candidate_files.extend([
+                    db_p,
+                    pathlib.Path(f"{db_p}-wal"),
+                    pathlib.Path(f"{db_p}-shm"),
+                ])
+            if history_path:
+                candidate_files.append(pathlib.Path(history_path))
+
+            for fpath in candidate_files:
+                if fpath and fpath.exists() and fpath.is_file():
+                    try:
+                        fpath.unlink()
+                        cleared.append(fpath.name)
+                    except OSError as exc:
+                        logger.debug("Could not unlink %s: %s", fpath.name, exc)
+
+            exports_dir = self.config_manager.data_dir / "exports"
+            if exports_dir.is_dir():
+                shutil.rmtree(exports_dir, ignore_errors=True)
+                cleared.append("exports")
+
+            log_dir = get_log_dir()
+            root_logger = logging.getLogger()
+            for handler in list(root_logger.handlers):
+                if isinstance(handler, logging.FileHandler):
+                    try:
+                        handler.flush()
+                        handler.close()
+                    except Exception:
+                        pass
+                    root_logger.removeHandler(handler)
+            if log_dir.is_dir():
+                for lf in log_dir.glob("tradebot0.log*"):
+                    try:
+                        lf.unlink()
+                    except OSError:
+                        pass
+                cleared.append("logs")
+            configure_logging(log_dir)
+
+            new_engine = LiveArenaEngine(
+                symbol="ETH/USD",
+                initial_cash=self.initial_cash,
+                auto_redeploy_when_flat=True,
+                llm_base_url=os.getenv("LLM_BASE_URL") or DEFAULT_GEMINI_BASE_URL,
+                gemini_api_key=None,
+                model_ingest=DEFAULT_GEMINI_MODEL,
+                model_commander=DEFAULT_GEMINI_MODEL,
+                preload_intel_articles=False,
+            )
+            new_engine._publish_state_snapshot()
+            with self._stop_lock:
+                if not self._stopped:
+                    self.engine = new_engine
+                    new_engine.start_live_loop(interval_sec=old_cadence)
+        return cleared
+
     def _maybe_check_for_updates(self) -> None:
         """Fires the startup update check on a background thread, if configured.
 
@@ -1196,7 +1390,7 @@ class ArenaDashboard:
             background_color="#08090C",
             resizable=True,
             maximized=True,
-            text_select=False,
+            text_select=True,
             on_top=False,
         )
         self.window = window

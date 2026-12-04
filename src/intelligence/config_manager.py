@@ -5,6 +5,7 @@ with atomic file operations, defensive deserialization, and strict input sanitiz
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -19,6 +20,128 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger("tradebot0.config_manager")
 
+DPAPI_PREFIX = "dpapi:"
+_CRYPTPROTECT_UI_FORBIDDEN = 0x01
+
+
+def _dpapi_protect(plaintext: str) -> str:
+    """Encrypts a secret string with Windows DPAPI (CurrentUser scope).
+
+    Returns ``dpapi:<base64>`` on Windows; returns ``plaintext`` unchanged if empty
+    or on non-Windows platforms. Never logs the secret.
+    """
+    if not plaintext or sys.platform != "win32":
+        return plaintext
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _DATA_BLOB(ctypes.Structure):
+            _fields_ = [
+                ("cbData", wintypes.DWORD),
+                ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
+            ]
+
+        crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        crypt32.CryptProtectData.argtypes = [
+            ctypes.POINTER(_DATA_BLOB),
+            wintypes.LPCWSTR,
+            ctypes.POINTER(_DATA_BLOB),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(_DATA_BLOB),
+        ]
+        crypt32.CryptProtectData.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        raw = plaintext.encode("utf-8")
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        in_blob = _DATA_BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte)))
+        out_blob = _DATA_BLOB()
+        ok = crypt32.CryptProtectData(
+            ctypes.byref(in_blob),
+            "TradeBot0",
+            None,
+            None,
+            None,
+            _CRYPTPROTECT_UI_FORBIDDEN,
+            ctypes.byref(out_blob),
+        )
+        if not ok:
+            raise OSError(ctypes.get_last_error(), "CryptProtectData failed")
+        try:
+            cipher = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return DPAPI_PREFIX + base64.b64encode(cipher).decode("ascii")
+        finally:
+            if out_blob.pbData:
+                kernel32.LocalFree(out_blob.pbData)
+    except Exception as exc:
+        logger.warning("Windows DPAPI protection unavailable (%s); storing fallback.", exc.__class__.__name__)
+        return plaintext
+
+
+def _dpapi_unprotect(stored: str) -> str:
+    """Decrypts a ``dpapi:<base64>`` secret using Windows DPAPI.
+
+    Plaintext legacy values without the prefix are returned unchanged.
+    """
+    if not isinstance(stored, str) or not stored.startswith(DPAPI_PREFIX):
+        return stored if isinstance(stored, str) else ""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _DATA_BLOB(ctypes.Structure):
+            _fields_ = [
+                ("cbData", wintypes.DWORD),
+                ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
+            ]
+
+        crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        crypt32.CryptUnprotectData.argtypes = [
+            ctypes.POINTER(_DATA_BLOB),
+            ctypes.POINTER(wintypes.LPWSTR),
+            ctypes.POINTER(_DATA_BLOB),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(_DATA_BLOB),
+        ]
+        crypt32.CryptUnprotectData.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        cipher = base64.b64decode(stored[len(DPAPI_PREFIX):].encode("ascii"))
+        buf = ctypes.create_string_buffer(cipher, len(cipher))
+        in_blob = _DATA_BLOB(len(cipher), ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte)))
+        out_blob = _DATA_BLOB()
+        ok = crypt32.CryptUnprotectData(
+            ctypes.byref(in_blob),
+            None,
+            None,
+            None,
+            None,
+            _CRYPTPROTECT_UI_FORBIDDEN,
+            ctypes.byref(out_blob),
+        )
+        if not ok:
+            raise OSError(ctypes.get_last_error(), "CryptUnprotectData failed")
+        try:
+            plain = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return plain.decode("utf-8")
+        finally:
+            if out_blob.pbData:
+                kernel32.LocalFree(out_blob.pbData)
+    except Exception as exc:
+        logger.warning("Failed to decrypt DPAPI key (%s).", exc.__class__.__name__)
+        return ""
+
 ALLOWED_GEMINI_MODELS = (
     "gemini-3.1-flash-lite",
     "gemini-2.5-flash-lite",
@@ -31,7 +154,7 @@ DEFAULT_SYSTEM_CONFIG: Dict[str, Any] = {
     "skip_ai_mode": False,
     "gemini_api_key": "",
     "gemini_model": DEFAULT_GEMINI_MODEL,
-    "preload_intel_articles": True,
+    "preload_intel_articles": False,
     "last_setup_ts": 0.0,
     "legacy_omniroute_migrated": False,
     "legacy_runtime_cleaned": False,
@@ -172,6 +295,8 @@ class ConfigManager:
                         return dict(DEFAULT_SYSTEM_CONFIG)
                     config = dict(DEFAULT_SYSTEM_CONFIG)
                     config.update(data)
+                    if isinstance(config.get("gemini_api_key"), str) and config["gemini_api_key"].startswith(DPAPI_PREFIX):
+                        config["gemini_api_key"] = _dpapi_unprotect(config["gemini_api_key"])
                     self._config_cache_key = key
                     self._config_cache = config
                     return dict(config)
@@ -195,7 +320,11 @@ class ConfigManager:
             with self._io_lock:
                 current = self.load_config()
                 current.update(updates)
-                content = json.dumps(current, indent=2, ensure_ascii=False)
+                disk_payload = dict(current)
+                raw_k = disk_payload.get("gemini_api_key")
+                if isinstance(raw_k, str) and raw_k and not raw_k.startswith(DPAPI_PREFIX):
+                    disk_payload["gemini_api_key"] = _dpapi_protect(raw_k)
+                content = json.dumps(disk_payload, indent=2, ensure_ascii=False)
                 self._atomic_write_text(self.config_file, content)
                 self._config_cache_key = None
                 self._config_cache = None
@@ -238,13 +367,15 @@ class ConfigManager:
         self,
         legacy_env_path: Optional[Path] = None,
         legacy_runtime_dir: Optional[Path] = None,
+        user_consent: bool = False,
     ) -> Dict[str, Any]:
-        """One-time upgrade helper for V2.x -> V3.0.0 installs.
+        """One-time upgrade helper for V2.x -> V3.0.0 installs (consent-gated).
 
-        Imports GEMINI_API_KEY from ~/.omniroute/.env if system_config.json has none yet
-        (without touching or deleting ~/.omniroute), and removes the orphaned local
-        %LOCALAPPDATA%\\TradeBot0\\runtime folder once.
+        Requires ``user_consent=True`` before reading ~/.omniroute/.env or
+        deleting %LOCALAPPDATA%\\TradeBot0\\runtime.
         """
+        if not user_consent:
+            return {"imported_key": False, "cleaned_runtime": False, "skipped_no_consent": True}
         if legacy_env_path is None and legacy_runtime_dir is None and os.environ.get("PYTEST_CURRENT_TEST"):
             return {"imported_key": False, "cleaned_runtime": False}
 
@@ -292,7 +423,11 @@ class ConfigManager:
                 for stale_key in ("gateway_port", "gateway_host", "configured_providers"):
                     latest_cfg.pop(stale_key, None)
                 latest_cfg.update(updates)
-                content = json.dumps(latest_cfg, indent=2, ensure_ascii=False)
+                disk_payload = dict(latest_cfg)
+                raw_k = disk_payload.get("gemini_api_key")
+                if isinstance(raw_k, str) and raw_k and not raw_k.startswith(DPAPI_PREFIX):
+                    disk_payload["gemini_api_key"] = _dpapi_protect(raw_k)
+                content = json.dumps(disk_payload, indent=2, ensure_ascii=False)
                 self._atomic_write_text(self.config_file, content)
                 self._config_cache_key = None
                 self._config_cache = None
@@ -345,11 +480,11 @@ class ConfigManager:
     def get_preload_intel_articles(self) -> bool:
         """Returns whether background article preloading is enabled."""
         cfg = self.load_config()
-        return self.coerce_bool(cfg.get("preload_intel_articles", True), default=True)
+        return self.coerce_bool(cfg.get("preload_intel_articles", False), default=False)
 
     def set_preload_intel_articles(self, enabled: Any) -> Dict[str, Any]:
         """Persists the background article preload preference."""
-        flag = self.coerce_bool(enabled, default=True)
+        flag = self.coerce_bool(enabled, default=False)
         if not self.save_config({"preload_intel_articles": flag}):
             return {"ok": False, "error": "Failed to persist article preload preference."}
         return {"ok": True, "preload_intel_articles": flag}

@@ -16,16 +16,16 @@ def test_unslop_skill_installed():
     assert "unslop" in txt.lower()
 
 
-def test_grainient_webp_asset_and_inline_injection():
-    webp_path = ASSETS / "grainient_obsidian.webp"
-    assert webp_path.exists(), "grainient_obsidian.webp missing in src/gui/assets"
+def test_obsidian_mist_webp_asset_and_inline_injection():
+    webp_path = ASSETS / "obsidian_mist.webp"
+    assert webp_path.exists(), "obsidian_mist.webp missing in src/gui/assets"
     raw = webp_path.read_bytes()
     assert raw[:4] == b"RIFF" and raw[8:12] == b"WEBP", "Invalid WebP header"
-    assert len(raw) < 250_000, f"grainient_obsidian.webp too large ({len(raw)} bytes)"
+    assert len(raw) < 250_000, f"obsidian_mist.webp too large ({len(raw)} bytes)"
 
     rendered = _build_html_template()
     assert "data:image/webp;base64," in rendered
-    assert "/* __GRAINIENT_OBSIDIAN_DATA_URI__ */" not in rendered
+    assert "/* __OBSIDIAN_MIST_DATA_URI__ */" not in rendered
 
 
 def test_modular_slot_panel_preserved_option_b():
@@ -45,7 +45,7 @@ def test_phase0_to_4_ui_hooks_present():
     # HTML elements across Phases 1-4
     for marker in (
         'id="lgAmbientShaderCanvas"',
-        'id="lgAmbientGrainient"',
+        'id="lgAmbientMist"',
         'id="commandPaletteModal"',
         'id="aiTokenMeter"',
         'id="intelSearchInput"',
@@ -87,7 +87,7 @@ def test_phase0_to_4_ui_hooks_present():
         ".intel-search-wrap",
         ".intel-chip",
         ".scroll-area-faded",
-        ".lg-ambient-grainient",
+        ".lg-ambient-mist",
         ".lg-ambient-shader",
     ):
         assert cls in css, f"Missing CSS rule/token {cls}"

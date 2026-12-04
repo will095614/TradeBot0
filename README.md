@@ -14,7 +14,7 @@ TradeBot0 for Windows is a simulated trading app that runs on your own Windows c
 1. Download [TradeBot0Setup-V3.3.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V3.3.0.exe) and run the installer.
 2. The installer is not commercially code-signed, so Windows SmartScreen may show a prompt. Click "More info" and choose "Run anyway" to continue.
 3. On first launch, a setup wizard appears:
-   - Enter your Google Gemini API key, click test and launch, and you are ready to go.
+   - Optionally enter your Google Gemini API key (free tier available, subject to Google's terms), or click **Continue Without Key (Standby)** to run technical strategies without AI.
 
 ### 2. Running from Source (Developers)
 
@@ -76,12 +76,12 @@ Before a trade signal reaches the matching engine, it passes through these filte
 1. **Chop filter**: Reads the efficiency ratio on the 15-minute chart and blocks new entries while the market is choppy (exits are never blocked).
 2. **Trend confirmation**: Compares the moving-average alignment on the 1-hour chart to make sure short-term signals follow the medium-to-long-term trend.
 3. **Macro direction filter**: The AI assesses macro information and vetoes any strategy signal that conflicts with its direction.
-4. **Win-rate check**: Simulates many possible price paths from historical returns to judge whether the trade is worth taking and how likely it is to hit the stop-loss or take-profit.
+4. **Historical bootstrap check**: Resamples recent 5-minute returns to estimate historical target-vs-stop frequencies before entering (historical estimates do not guarantee future market outcomes).
 
 ### 2. Parameter Evolution
 
 - **When it runs**: Evolution runs after every 6 hours of operation or 30 closed trades (with a 30-minute cooldown).
-- **Selection and mutation**: Strategies are ranked by overall performance. The top 2 keep their parameters; the bottom 3 have theirs crossed over and mutated. Aggressive Momentum and Trailing Profit Guard keep their no-fixed-take-profit design.
+- **Selection and mutation**: Strategies are ranked by overall simulated score. The top 2 keep their parameters; the bottom 3 have theirs crossed over and mutated. Aggressive Momentum and Trailing Profit Guard keep their no-fixed-take-profit design. Past simulated scores do not guarantee future results.
 
 ### 3. Matching & Market-Price Protection
 
@@ -107,6 +107,20 @@ Before a trade signal reaches the matching engine, it passes through these filte
 - **Operating system**: Windows 10 / Windows 11 (64-bit).
 - **Python** (running from source): Python 3.10+, see `requirements.txt` for dependencies.
 - **Google Gemini, direct connection**: The app connects to the Google Gemini API over HTTPS for news classification and macro decisions. No local AI gateway or Node.js runtime is needed.
+
+---
+
+## Privacy, Terms, Data Deletion & Developer Info
+
+- **Developer / Publisher:** `will095614`
+- **Support & Contact:** https://github.com/will095614/TradeBot0/issues
+- **License:** [MIT License](LICENSE)
+- **Legal & Open-Source Notices:**
+  - [Privacy Policy](PRIVACY.md) — documents DPAPI key encryption, local `%APPDATA%\TradeBot0\` storage, optional Gemini API usage, and all outbound market/news endpoints.
+  - [Terms of Service & Disclaimer](TERMS.md) — simulation-only notice, no real-money trading, not financial advice.
+  - [Third-Party Licenses](THIRD_PARTY_LICENSES.md) — open-source Python runtime package attributions.
+- **Deleting Your Data:**
+  - Open **Settings → Data & Legal** inside the app to **Remove API Key** or **Delete All Local Data**, or choose to remove saved data during Windows uninstall (`%APPDATA%\TradeBot0\`).
 
 ---
 

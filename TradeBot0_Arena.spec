@@ -1,7 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('src/gui/assets', 'src/gui/assets')]
+datas = [
+    ('src/gui/assets', 'src/gui/assets'),
+    ('LICENSE', '.'),
+    ('PRIVACY.md', '.'),
+    ('TERMS.md', '.'),
+    ('THIRD_PARTY_LICENSES.md', '.'),
+]
 binaries = []
 hiddenimports = ['clr']
 tmp_ret = collect_all('webview')

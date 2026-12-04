@@ -582,7 +582,7 @@ def test_view_model_preserves_gen1_tv_champion_and_sanitizes_nonfinite(tmp_path)
         # On Gen #1 itself, hourly leader is dispatched
         vm_gen1 = build_engine_view_model(eng, rankings, gen=1)
         assert vm_gen1["tv_hub"]["champion"]["generation"] == 1
-        assert vm_gen1["tv_hub"]["champion"]["status"] == "Hourly Leader (Active Dispatch)"
+        assert vm_gen1["tv_hub"]["champion"]["status"] == "Hourly Leader (Simulated)"
 
         # On Gen #2, stored Gen #1 champion MUST be preserved (not overwritten) and sanitized
         vm_gen2 = build_engine_view_model(eng, rankings, gen=2)

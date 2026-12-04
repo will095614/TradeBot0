@@ -93,7 +93,7 @@ def test_ws_connect_and_stream_delivers_quotes(monkeypatch):
 
     assert [str(q.price) for q in quotes] == ["3010.50", "3020.00", "3030.25", "3040.75"]
     for q in quotes:
-        assert q.source == "Binance WS (Sub-10ms)"
+        assert q.source == "Binance WebSocket"
         assert q.is_offline is False
         assert q.bid == Decimal("3010.00") and q.ask == Decimal("3011.00")
         assert q.high_24h == Decimal("3100.00") and q.low_24h == Decimal("2950.00")

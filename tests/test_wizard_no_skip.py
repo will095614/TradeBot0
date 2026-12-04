@@ -19,9 +19,9 @@ def _assets_root() -> Path:
     return Path(__file__).resolve().parent.parent / "src" / "gui" / "assets"
 
 
-def test_wizard_has_no_skip_button():
-    """No Skip button in the wizard: not in the HTML, not in the JS, and
-    the actions row holds only Save & Launch Arena."""
+def test_wizard_has_equal_standby_button():
+    """The wizard provides an equal-prominence Continue Without Key option
+    alongside Save & Launch Arena, while keeping legacy skip_to_pure_math deleted."""
     html = (_assets_root() / "index.html").read_text(encoding="utf-8")
     js = (_assets_root() / "app.js").read_text(encoding="utf-8")
     assert "btnSkipToPureMath" not in html
@@ -30,7 +30,10 @@ def test_wizard_has_no_skip_button():
     assert "skipToPureMathCore" not in js
     start = html.index("setup-wizard-actions")
     segment = html[start:html.index("</div>", start)]
-    assert segment.count("<button") == 1
+    assert segment.count("<button") == 2
+    assert "btnContinueStandby" in segment
+    assert "Continue Without Key" in segment
+    assert "continueWithoutApiKey" in js
     assert "btnSaveAndLaunch" in segment
 
 
