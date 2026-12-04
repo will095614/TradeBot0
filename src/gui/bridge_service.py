@@ -188,6 +188,7 @@ class ArenaController:
                 old_enabled = old_engine.auto_evolve_enabled
                 old_cadence = old_engine.cadence_sec
                 old_auto_redeploy = old_engine.auto_redeploy_when_flat
+                old_live_orders = bool(getattr(old_engine, "live_orders_enabled", False))
                 old_paused = old_engine.paused
                 old_pause_start_ts = getattr(old_engine, "_pause_start_ts", None)
                 old_auto_evolve_disabled_ts = getattr(old_engine, "_auto_evolve_disabled_ts", None)
@@ -259,6 +260,7 @@ class ArenaController:
             new_engine.last_evolve_ts = old_last_evolve_ts
             new_engine.live_start_ts = old_live_start_ts
             new_engine._closed_trades_since_evolve = old_closed_since_evolve
+            new_engine.live_orders_enabled = old_live_orders
             new_engine.paused = old_paused
             if old_paused and old_pause_start_ts is not None:
                 new_engine._pause_start_ts = old_pause_start_ts
@@ -317,11 +319,15 @@ class ArenaBridgeService:
     def get_state(self) -> Dict[str, Any]:
         state = self._controller.engine.get_ui_state()
         self._inject_ai_diagnosis(state)
+        with self._controller._evolution_lock:
+            state["evolution_running"] = bool(self._controller._evolution_running)
         return state
 
     def get_state_delta(self, force_full: bool = False) -> Dict[str, Any]:
         state = self._controller.engine.get_ui_state_delta(force_full=force_full)
         self._inject_ai_diagnosis(state)
+        with self._controller._evolution_lock:
+            state["evolution_running"] = bool(self._controller._evolution_running)
         return state
 
     def evolve_now(self) -> Dict[str, Any]:
@@ -498,14 +504,27 @@ class ArenaBridgeService:
                 "preload_intel_articles": False,
             }
 
-    def test_api_key(self, provider: str = "gemini", key: Optional[str] = None) -> Dict[str, Any]:
+    def test_api_key(
+        self,
+        provider: str = "gemini",
+        key: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> Dict[str, Any]:
         try:
             actual_key = (
                 key
                 if key is not None
                 else ("" if str(provider or "").lower().strip() == "gemini" else str(provider))
             )
-            return probe_gemini_api_key(actual_key)
+            cm = self._controller.config_manager
+            cleaned_key = cm.sanitize_key(actual_key)
+            if not cleaned_key:
+                cleaned_key = cm.sanitize_key(cm.get_gemini_api_key())
+            if model is not None:
+                validated_model = cm.sanitize_model_name(model)
+                if validated_model in ALLOWED_GEMINI_MODELS:
+                    return probe_gemini_api_key(cleaned_key, model=validated_model)
+            return probe_gemini_api_key(cleaned_key)
         except Exception as exc:
             logger.error("Error testing API key: %s", exc)
             return {"ok": False, "message": f"Verification failed: {exc}", "latency_ms": 0}
@@ -804,7 +823,65 @@ class ArenaBridgeService:
         preload_articles: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Enters Standby / Pure Math mode cleanly without requiring a Gemini API key."""
-        return self.save_and_launch(keys="", model=model, preload_articles=preload_articles)
+        with self._save_launch_exec_lock:
+            try:
+                cm = self._controller.config_manager
+                validated_model: Optional[str] = None
+                if model is not None:
+                    validated_model = cm.sanitize_model_name(model)
+                    if validated_model not in ALLOWED_GEMINI_MODELS:
+                        err_msg = f"Unsupported Gemini model: {model!r}"
+                        self._set_save_launch_stage("failed", err_msg, 25, "keys")
+                        return {"status": "error", "ok": False, "message": err_msg, "ai_online": False}
+
+                self._set_save_launch_stage("syncing-keys", "Entering Pure Math standby...", 35, "keys")
+                self.remove_api_key()
+
+                cfg_updates: Dict[str, Any] = {
+                    "has_completed_onboarding": True,
+                    "skip_ai_mode": True,
+                    "last_setup_ts": time.time(),
+                }
+                if validated_model is not None:
+                    cfg_updates["gemini_model"] = validated_model
+                if preload_articles is not None:
+                    cfg_updates["preload_intel_articles"] = cm.coerce_bool(preload_articles, default=False)
+                if cm.save_config(cfg_updates) is False:
+                    err_msg = "Failed to save standby configuration."
+                    self._set_save_launch_stage("failed", err_msg, 55, "config")
+                    return {"status": "error", "ok": False, "message": err_msg, "ai_online": False}
+
+                cfg = cm.load_config()
+                raw_m = cm.sanitize_model_name(cfg.get("gemini_model", DEFAULT_GEMINI_MODEL))
+                active_model = raw_m if raw_m in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
+                active_preload = cm.coerce_bool(cfg.get("preload_intel_articles", False), default=False)
+
+                engine = getattr(self._controller, "engine", None)
+                if engine is not None:
+                    client_ref = getattr(engine, "llm_client", None)
+                    if client_ref is not None and hasattr(client_ref, "set_models"):
+                        client_ref.set_models(active_model, active_model)
+                    engine.preload_intel_articles = active_preload
+                    if hasattr(engine, "_publish_state_snapshot"):
+                        engine._publish_state_snapshot()
+
+                self._set_save_launch_stage("starting-engine", "Starting live engine...", 90, "engine")
+                self._controller.start_engine_if_needed()
+                msg = "Setup saved (Pure Math standby mode)."
+                self._set_save_launch_stage("done", msg, 100, "")
+                return {
+                    "status": "ok",
+                    "ok": True,
+                    "ai_online": False,
+                    "gemini_key_configured": False,
+                    "gemini_model": active_model,
+                    "preload_intel_articles": active_preload,
+                    "message": msg,
+                }
+            except Exception as exc:
+                logger.error("Error switching to standby mode: %s", exc)
+                self._set_save_launch_stage("failed", str(exc), None, "")
+                return {"status": "error", "ok": False, "message": str(exc), "ai_online": False}
 
     def remove_api_key(self) -> Dict[str, Any]:
         """Clears any stored Gemini API key from RAM and config without altering portfolios."""

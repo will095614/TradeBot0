@@ -183,5 +183,62 @@ def test_v2_mobile_frontend_contracts():
         "check_for_updates",
         "shutdown",
         "tb0HandleAndroidBack",
+        "stateEpoch",
+        "articleReqSeq",
+        "legalReqSeq",
+        "winPct",
     ):
         assert sym in js_text, f"Missing {sym} in mobile_app.js"
+
+    for css_tok in ("tb0SpinOnce", "tb0FadeOut", "tb0ModalPopOut", ".sheet-subcard", "color-mix"):
+        assert css_tok in css_text, f"Missing {css_tok} in mobile_app.css"
+
+
+def test_bridge_service_audit_fixes(tmp_path, monkeypatch) -> None:
+    import sys
+    from pathlib import Path
+
+    root = str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from src import app_paths
+    import src.gui.bridge_service as bridge_mod
+
+    monkeypatch.setattr(app_paths, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(app_paths, "get_exports_dir", lambda: tmp_path / "exports")
+
+    probed: list[tuple[str, str | None]] = []
+
+    def _fake_probe(api_key: str, model: str | None = None, timeout: float = 10.0) -> dict:
+        probed.append((api_key, model))
+        return {"ok": True, "message": "Mocked OK", "model": model or "gemini-2.5-flash"}
+
+    monkeypatch.setattr(bridge_mod, "probe_gemini_api_key", _fake_probe)
+
+    ctrl = bridge_mod.ArenaController(
+        persist_key_to_file=False,
+        skip_legacy_omniroute_migration=True,
+        initial_api_key="AIzaSyDummyKey123456",
+    )
+    try:
+        full_state = ctrl.bridge.get_state()
+        assert isinstance(full_state.get("evolution_running"), bool)
+        delta_state = ctrl.bridge.get_state_delta(force_full=False)
+        assert isinstance(delta_state.get("evolution_running"), bool)
+
+        probe_res = ctrl.bridge.test_api_key("gemini", "")
+        assert probe_res["ok"] is True
+        assert probed and probed[-1][0] == "AIzaSyDummyKey123456"
+
+        ctrl.engine.live_orders_enabled = True
+        ctrl.reset_engine()
+        assert ctrl.engine.live_orders_enabled is True
+
+        standby = ctrl.bridge.continue_without_key()
+        assert standby["ok"] is True
+        cfg = ctrl.config_manager.load_config()
+        assert cfg.get("skip_ai_mode") is True
+        assert ctrl.config_manager.get_gemini_api_key() == ""
+    finally:
+        ctrl.stop()
+

@@ -1,11 +1,14 @@
 package com.tradebot0.android
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.RoundedCorner
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -31,6 +34,7 @@ import com.tradebot0.android.web.AssetWebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -39,11 +43,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private var pendingExportUriDeferred: CompletableDeferred<Uri?>? = null
+    private val exportPickerMutex = Mutex()
     private var latestInsetsScript: String? = null
+    private var lastWindowInsets: WindowInsetsCompat? = null
 
     private val createDocumentLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("*/*"),
-    ) { uri ->
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         pendingExportUriDeferred?.complete(uri)
         pendingExportUriDeferred = null
     }
@@ -110,44 +117,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
-            view.updatePadding(0, 0, 0, 0)
-            val density = resources.displayMetrics.density.coerceAtLeast(1f)
-            val sysBars = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-            val imeExtraPx = maxOf(0, ime.bottom - sysBars.bottom)
-
-            val cornerPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val raw = windowInsets.toWindowInsets()
-                val bl = raw?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
-                val br = raw?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
-                if (bl > 0 && br > 0) minOf(bl, br) else maxOf(bl, br)
-            } else {
-                0
-            }
-            val viewWidthPx = view.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-            val densityStr = String.format(Locale.US, "%.4f", density)
-
-            latestInsetsScript = """
-                (function(){
-                  var el = document.documentElement;
-                  if (!el || !el.style) return;
-                  var s = el.style;
-                  var vw = window.innerWidth || 360;
-                  var scale = ($viewWidthPx > 0 && vw > 0) ? ($viewWidthPx / vw) : $densityStr;
-                  var rBot = $cornerPx > 0 ? ($cornerPx / scale) : 28.0;
-                  s.setProperty('--tb0-safe-top', (${sysBars.top} / scale).toFixed(1) + 'px');
-                  s.setProperty('--tb0-safe-bottom', (${sysBars.bottom} / scale).toFixed(1) + 'px');
-                  s.setProperty('--tb0-safe-left', (${sysBars.left} / scale).toFixed(1) + 'px');
-                  s.setProperty('--tb0-safe-right', (${sysBars.right} / scale).toFixed(1) + 'px');
-                  s.setProperty('--tb0-ime-bottom', ($imeExtraPx / scale).toFixed(1) + 'px');
-                  s.setProperty('--tb0-screen-radius-bottom', rBot.toFixed(1) + 'px');
-                  window.dispatchEvent(new CustomEvent('tb0insets'));
-                })();
-            """.trimIndent()
-            pushInsetsToWebView()
+            lastWindowInsets = windowInsets
+            recomputeInsets(view, windowInsets)
             windowInsets
+        }
+        rootContainer.addOnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if ((right - left) != (oldRight - oldLeft)) {
+                lastWindowInsets?.let { recomputeInsets(v, it) }
+            }
         }
 
         webView.webViewClient = AssetWebViewClient(this) { pushInsetsToWebView() }
@@ -158,10 +135,11 @@ class MainActivity : AppCompatActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (isFinishing || isDestroyed) return
                     webView.evaluateJavascript(
                         "(window.tb0HandleAndroidBack ? window.tb0HandleAndroidBack() : 'exit')",
                     ) { value ->
-                        if (value == "\"exit\"" || value == "null") {
+                        if (!isFinishing && !isDestroyed && (value == "\"exit\"" || value == "null")) {
                             finish()
                         }
                     }
@@ -174,7 +152,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         webView.onResume()
         val app = application as TradeBotApp
-        if (app.keyVault.wasCorrupted) {
+        if (app.keyVault.consumeCorruptionNotice()) {
             Toast.makeText(
                 this,
                 "Android Keystore reset detected. Please re-enter your Gemini API key in AI Setup.",
@@ -201,12 +179,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     suspend fun saveExportViaPicker(sourceFile: File, mimeType: String): Boolean {
+        if (!exportPickerMutex.tryLock()) {
+            withContext(Dispatchers.IO) {
+                runCatching { if (sourceFile.isFile) sourceFile.delete() }
+            }
+            return false
+        }
         try {
             val deferred = withContext(Dispatchers.Main) {
                 val d = CompletableDeferred<Uri?>()
                 pendingExportUriDeferred = d
                 try {
-                    createDocumentLauncher.launch(sourceFile.name)
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mimeType
+                        putExtra(Intent.EXTRA_TITLE, sourceFile.name)
+                    }
+                    createDocumentLauncher.launch(intent)
                 } catch (_: Exception) {
                     pendingExportUriDeferred = null
                     d.complete(null)
@@ -222,10 +211,55 @@ class MainActivity : AppCompatActivity() {
             }
             return false
         } finally {
+            exportPickerMutex.unlock()
             withContext(Dispatchers.IO) {
                 runCatching { if (sourceFile.isFile) sourceFile.delete() }
             }
         }
+    }
+
+    private fun recomputeInsets(view: View, windowInsets: WindowInsetsCompat) {
+        view.updatePadding(0, 0, 0, 0)
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val sysBars = windowInsets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+        )
+        val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+        val imeExtraPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            maxOf(0, ime.bottom - sysBars.bottom)
+        } else {
+            0
+        }
+
+        val cornerPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val raw = windowInsets.toWindowInsets()
+            val bl = raw?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
+            val br = raw?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
+            if (bl > 0 && br > 0) minOf(bl, br) else maxOf(bl, br)
+        } else {
+            0
+        }
+        val viewWidthPx = view.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val densityStr = String.format(Locale.US, "%.4f", density)
+
+        latestInsetsScript = """
+            (function(){
+              var el = document.documentElement;
+              if (!el || !el.style) return;
+              var s = el.style;
+              var vw = window.innerWidth || 360;
+              var scale = ($viewWidthPx > 0 && vw > 0) ? ($viewWidthPx / vw) : $densityStr;
+              var rBot = $cornerPx > 0 ? ($cornerPx / scale) : 28.0;
+              s.setProperty('--tb0-safe-top', (${sysBars.top} / scale).toFixed(1) + 'px');
+              s.setProperty('--tb0-safe-bottom', (${sysBars.bottom} / scale).toFixed(1) + 'px');
+              s.setProperty('--tb0-safe-left', (${sysBars.left} / scale).toFixed(1) + 'px');
+              s.setProperty('--tb0-safe-right', (${sysBars.right} / scale).toFixed(1) + 'px');
+              s.setProperty('--tb0-ime-bottom', ($imeExtraPx / scale).toFixed(1) + 'px');
+              s.setProperty('--tb0-screen-radius-bottom', rBot.toFixed(1) + 'px');
+              window.dispatchEvent(new CustomEvent('tb0insets'));
+            })();
+        """.trimIndent()
+        pushInsetsToWebView()
     }
 
     fun clearWebViewLocalData() {

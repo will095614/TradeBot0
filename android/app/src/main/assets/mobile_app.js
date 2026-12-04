@@ -21,30 +21,59 @@
     activeSheet: null,
     selectedBotId: null,
     selectedEventId: null,
+    selectedEventObj: null,
     scrubIdx: null,
+    scrubTs: null,
     keyVisible: false,
     apiKeyDraft: '',
+    setupModelDraft: DEFAULT_MODEL,
+    setupPreloadDraft: false,
     setupProbeMsg: '',
     setupProbeOk: null,
     onboardingMandatory: false,
     pendingUpdate: null,
+    updateStatusText: '',
     appVersion: 'V2.1.0',
     allowSelfUpdate: false,
     evolveBusy: false,
     saveBusy: false,
+    sheetActionBusy: false,
+  };
+
+  const busy = {
+    pause: false,
+    autoEvolve: false,
+    evolveInterval: false,
+    preload: false,
+    intelRefresh: false,
+    exportJournal: false,
+    exportLogs: false,
+    checkUpdates: false,
+    installUpdate: false,
+    removeKey: false,
+    aiSetupOpen: false,
   };
 
   let appState = null;
   let setupStatus = null;
   let pollTimer = null;
   let pollInFlight = false;
+  let pendingForceFull = false;
+  let stateEpoch = 0;
+  let liveStartAttempted = false;
   let articleProgressTimer = null;
+  let articleReqSeq = 0;
+  let legalReqSeq = 0;
   let saveStatusTimer = null;
+  let sheetCloseTimer = null;
+  let refreshSpinTimer = null;
+  let chartDrawRaf = 0;
   let toastTimer = null;
   let lastSheetTrigger = null;
   let flowInitPrice = false;
   let prevSpotPrice = null;
   let lastBotsSig = '';
+  let lastBotsIdsSig = '';
   let lastFillsSig = '';
   let lastNewsSig = '';
   const articleCache = Object.create(null);
@@ -127,9 +156,11 @@
     if (!el || !msg) return;
     el.textContent = String(msg);
     el.classList.remove('hidden');
+    void el.offsetWidth;
+    el.classList.add('is-visible');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
-      el.classList.add('hidden');
+      el.classList.remove('is-visible');
     }, 2200);
   }
 
@@ -144,7 +175,7 @@
         const idx = parseInt(ch, 10);
         let stack = '';
         for (let d = 0; d < 10; d++) stack += '<span>' + d + '</span>';
-        html += '<span class="nf-digit-mask" aria-hidden="true"><span class="nf-digit-stack" style="transform:translateY(-' + idx + 'em)">' + stack + '</span></span>';
+        html += '<span class="nf-digit-mask" aria-hidden="true"><span class="nf-digit-stack" style="transform:translateY(-' + (idx * 1.14).toFixed(2) + 'em)">' + stack + '</span></span>';
       } else {
         html += '<span class="nf-sep" aria-hidden="true">' + escHtml(ch) + '</span>';
       }
@@ -152,8 +183,22 @@
     return html;
   }
 
+  function applyNumberFlowFlash(el, dir) {
+    clearTimeout(el._nfColorTimer);
+    el.classList.remove('tick-up', 'tick-down');
+    if (dir > 0) el.classList.add('tick-up');
+    else if (dir < 0) el.classList.add('tick-down');
+    if (dir !== 0) {
+      el._nfColorTimer = setTimeout(function () {
+        el.classList.remove('tick-up', 'tick-down');
+      }, 420);
+    }
+  }
+
   function updateNumberFlowEl(el, newStr, dir, animateRoll) {
     if (!el) return;
+    if (el.dataset.nfText === newStr && dir === 0) return;
+    el.dataset.nfText = newStr;
     el.setAttribute('aria-label', newStr);
     const stacks = el.querySelectorAll('.nf-digit-stack');
     const digitChars = newStr.replace(/[^0-9]/g, '');
@@ -161,19 +206,16 @@
       el.classList.add('nf-flow');
       el.dataset.nfLen = String(newStr.length);
       el.innerHTML = buildNumberFlowInner(newStr);
+      applyNumberFlowFlash(el, animateRoll ? dir : 0);
       return;
     }
     for (let i = 0; i < stacks.length; i++) {
       const d = parseInt(digitChars[i], 10);
-      stacks[i].style.transform = 'translateY(-' + d + 'em)';
+      stacks[i].style.transform = 'translateY(-' + (d * 1.14).toFixed(2) + 'em)';
     }
-    el.classList.remove('tick-up', 'tick-down');
-    if (dir > 0) el.classList.add('tick-up');
-    else if (dir < 0) el.classList.add('tick-down');
-    clearTimeout(el._nfColorTimer);
-    el._nfColorTimer = setTimeout(function () {
-      el.classList.remove('tick-up', 'tick-down');
-    }, 420);
+    if (dir !== 0) {
+      applyNumberFlowFlash(el, dir);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -182,11 +224,14 @@
   function mergeStateDelta(delta) {
     if (!delta || typeof delta !== 'object') return appState;
     if (!appState) {
-      appState = delta;
+      const cleanInit = Object.assign({}, delta);
+      delete cleanInit.start_result;
+      appState = cleanInit;
       return appState;
     }
     const prev = appState;
     const merged = Object.assign({}, prev, delta);
+    delete merged.start_result;
     if (delta.candles_unchanged && prev.candles) merged.candles = prev.candles;
     if (delta.candles_5m_unchanged && prev.candles_5m) merged.candles_5m = prev.candles_5m;
     if (delta.candles_15m_unchanged && prev.candles_15m) merged.candles_15m = prev.candles_15m;
@@ -205,18 +250,52 @@
     return appState;
   }
 
+  function maybeActivateLiveTrading(state) {
+    if (!state || !state.is_bootstrapped || state.live_orders_enabled) return;
+    if (ui.onboardingMandatory || ui.saveBusy || liveStartAttempted) return;
+    if (!window.pywebview || !window.pywebview.api) return;
+    liveStartAttempted = true;
+    window.pywebview.api.start_live_trading()
+      .then(function (st) {
+        if (st && st.status !== 'blocked') {
+          mergeStateDelta(st);
+          renderCurrentView();
+        } else {
+          liveStartAttempted = false;
+        }
+      })
+      .catch(function () {
+        liveStartAttempted = false;
+      });
+  }
+
   async function pollState(forceFull) {
     if (document.hidden && !forceFull) return;
-    if (pollInFlight || !window.pywebview || !window.pywebview.api) return;
+    if (!window.pywebview || !window.pywebview.api) return;
+    if (pollInFlight) {
+      if (forceFull) pendingForceFull = true;
+      return;
+    }
     pollInFlight = true;
+    const needFull = Boolean(forceFull) || !appState;
+    const myEpoch = stateEpoch;
     try {
-      const delta = await window.pywebview.api.get_state_delta(Boolean(forceFull));
+      const delta = await window.pywebview.api.get_state_delta(needFull);
+      if (myEpoch !== stateEpoch && !needFull) {
+        pendingForceFull = true;
+        return;
+      }
       mergeStateDelta(delta);
+      maybeActivateLiveTrading(appState);
       renderCurrentView();
     } catch (_err) {
       /* Next tick retries silently */
     } finally {
       pollInFlight = false;
+      if (pendingForceFull && !document.hidden) {
+        pendingForceFull = false;
+        pollState(true);
+      }
     }
   }
 
@@ -243,9 +322,9 @@
     syncSegGroup('#segAmbient', 'data-ambient', valid, '#segAmbientThumb', ['ocean', 'aurora', 'pure']);
   }
 
-  function applyMaskState(masked) {
+  function applyMaskState(masked, skipPersist) {
     ui.masked = Boolean(masked);
-    writeStorage('tb0_masked', ui.masked ? '1' : '0');
+    if (!skipPersist) writeStorage('tb0_masked', ui.masked ? '1' : '0');
     document.querySelectorAll('[data-maskable]').forEach(function (el) {
       el.classList.toggle('tb0-blur', ui.masked);
     });
@@ -274,6 +353,14 @@
     }
   }
 
+  function scheduleChartDraw() {
+    if (chartDrawRaf) return;
+    chartDrawRaf = requestAnimationFrame(function () {
+      chartDrawRaf = 0;
+      if (ui.tab === 'market') drawPriceChart();
+    });
+  }
+
   /* ------------------------------------------------------------------------
      Tab Navigation (Directional Slide + Fade, Mounted Capsule Dock)
      ------------------------------------------------------------------------ */
@@ -282,8 +369,11 @@
     const prevIdx = TAB_ORDER.indexOf(ui.tab);
     const nextIdx = TAB_ORDER.indexOf(nextTab);
     if (nextTab !== ui.tab) {
+      ui.scrubIdx = null;
+      ui.scrubTs = null;
       const dirCls = nextIdx > prevIdx ? 'is-enter-right' : 'is-enter-left';
       ui.tab = nextTab;
+      window.scrollTo(0, 0);
 
       const panelMap = {
         market: 'panelMarket',
@@ -313,14 +403,9 @@
         btn.classList.toggle('is-active', active);
         btn.setAttribute('aria-selected', active ? 'true' : 'false');
       });
-      window.scrollTo(0, 0);
     }
     renderCurrentView();
-    if (nextTab === 'market') {
-      requestAnimationFrame(function () {
-        drawPriceChart();
-      });
-    }
+    if (nextTab === 'market') scheduleChartDraw();
   }
 
   /* ------------------------------------------------------------------------
@@ -329,10 +414,10 @@
   function getActiveCandles(state) {
     if (!state) return [];
     let src = state.candles || [];
-    if (ui.tf === '5m' && Array.isArray(state.candles_5m) && state.candles_5m.length) {
-      src = state.candles_5m;
-    } else if (ui.tf === '15m' && Array.isArray(state.candles_15m) && state.candles_15m.length) {
-      src = state.candles_15m;
+    if (ui.tf === '5m') {
+      src = Array.isArray(state.candles_5m) ? state.candles_5m : [];
+    } else if (ui.tf === '15m') {
+      src = Array.isArray(state.candles_15m) ? state.candles_15m : [];
     }
     if (!Array.isArray(src)) return [];
     return src.slice(-ui.bars);
@@ -344,13 +429,7 @@
     const risk = state.risk_telemetry || {};
     const macro = state.macro_commander || {};
     const strategies = Array.isArray(state.strategies) ? state.strategies : [];
-
     const price = finiteNum(q.price, 0);
-    const banner = document.getElementById('tb0OfflineBanner');
-    if (banner) {
-      const showOffline = (Date.now() - bootTs > 10000) && Boolean(q.is_offline) && price <= 0;
-      banner.classList.toggle('hidden', !showOffline);
-    }
 
     const genEl = document.getElementById('mktGenBadge');
     if (genEl) genEl.textContent = 'Gen #' + finiteNum(state.generation, 1);
@@ -442,7 +521,16 @@
     }
     if (jumpDot && leader.color) jumpDot.style.background = leader.color;
 
-    const regimeText = formatRegimeLabel(macro.regime || 'NORMAL');
+    const regUpper = String(macro.regime || 'NORMAL').toUpperCase();
+    const jumpMacroDot = document.getElementById('jumpMacroDot');
+    if (jumpMacroDot) {
+      let dotCls = 'status-dot--emerald';
+      if (regUpper === 'BULLISH_SURGE') dotCls = '';
+      else if (regUpper === 'BEARISH_PANIC') dotCls = 'status-dot--rose';
+      else if (regUpper === 'HIGH_VOLATILITY_CHOP') dotCls = 'status-dot--amber';
+      jumpMacroDot.className = 'status-dot' + (dotCls ? ' ' + dotCls : '');
+    }
+    const regimeText = formatRegimeLabel(regUpper);
     const biasText = formatBiasLabel(macro.directional_bias || 'BIDIRECTIONAL');
     const multVal = finiteNum(macro.risk_multiplier, 1.0).toFixed(2) + 'x';
     const jumpMacroSummary = document.getElementById('jumpMacroSummary');
@@ -455,10 +543,16 @@
     const canvas = document.getElementById('tb0ChartCanvas');
     const wrap = document.getElementById('chartWrap');
     const emptyEl = document.getElementById('chartEmpty');
+    const pill = document.getElementById('chartScrubPill');
     if (!canvas || !wrap) return;
 
     const candles = getActiveCandles(appState);
-    if (emptyEl) emptyEl.classList.toggle('hidden', candles.length > 0);
+    if (emptyEl) {
+      emptyEl.textContent = ui.tf === '1m'
+        ? 'Waiting for live ETH/USD bars...'
+        : ('Building ' + ui.tf + ' ETH/USD candles...');
+      emptyEl.classList.toggle('hidden', candles.length > 0);
+    }
 
     const w = Math.max(240, wrap.clientWidth);
     const h = Math.max(150, wrap.clientHeight);
@@ -474,8 +568,20 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
     if (!candles.length) {
+      if (pill) pill.classList.add('hidden');
+      ui.scrubIdx = null;
+      ui.scrubTs = null;
       ctx.restore();
       return;
+    }
+
+    if (ui.scrubTs !== null) {
+      const byTs = candles.findIndex(function (k) { return k.t === ui.scrubTs; });
+      if (byTs >= 0) ui.scrubIdx = byTs;
+    }
+    if (ui.scrubIdx !== null && (ui.scrubIdx < 0 || ui.scrubIdx >= candles.length)) {
+      ui.scrubIdx = null;
+      ui.scrubTs = null;
     }
 
     const ind = (appState && appState.indicators) || {};
@@ -508,7 +614,10 @@
       return padT + ((maxP - p) / (maxP - minP)) * plotH;
     };
 
-    /* Subtle horizontal grid + right axis price labels */
+    const spot = finiteNum(q.price, candles[candles.length - 1].c);
+    const spotPillY = spot > 0 ? Math.max(padT + 8, Math.min(h - padB - 8, toY(spot))) : null;
+
+    /* Subtle horizontal grid + right axis price labels (avoiding spot pill overlap) */
     ctx.font = '10px "TB0Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -523,11 +632,13 @@
       ctx.lineTo(padL + plotW, gy);
       ctx.stroke();
 
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillText('$' + gp.toFixed(0), padL + plotW + 6, gy);
+      if (spotPillY === null || Math.abs(gy - spotPillY) >= 14) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillText('$' + gp.toFixed(0), padL + plotW + 6, gy);
+      }
     }
 
-    /* Reference levels: ORB-H & MEAN with overlap avoidance */
+    /* Reference dashed hairlines drawn behind candles */
     const orbVal = finiteNum(ind.orb_high, 0);
     const meanVal = finiteNum(ind.typical_mean, 0);
     const orbVis = orbVal >= minP && orbVal <= maxP;
@@ -535,19 +646,7 @@
     const orbY = orbVis ? toY(orbVal) : null;
     const meanY = meanVis ? toY(meanVal) : null;
 
-    let orbOffset = -8;
-    let meanOffset = -8;
-    if (orbVis && meanVis && Math.abs(orbY - meanY) < 18) {
-      if (orbY <= meanY) {
-        orbOffset = -9;
-        meanOffset = 10;
-      } else {
-        meanOffset = -9;
-        orbOffset = 10;
-      }
-    }
-
-    const drawRefLine = function (ry, val, color, label, labelOffset) {
+    const drawDashLine = function (ry, color) {
       if (ry === null) return;
       ctx.save();
       ctx.strokeStyle = color;
@@ -557,21 +656,12 @@
       ctx.moveTo(padL, ry);
       ctx.lineTo(padL + plotW, ry);
       ctx.stroke();
-      ctx.setLineDash([]);
-      const txt = label + ' $' + val.toFixed(1);
-      const ty = Math.max(padT + 7, Math.min(h - padB - 7, ry + labelOffset));
-      const tw = ctx.measureText(txt).width + 8;
-      ctx.fillStyle = 'rgba(3, 9, 20, 0.72)';
-      ctx.fillRect(padL + 2, ty - 6, tw, 12);
-      ctx.fillStyle = color;
-      ctx.fillText(txt, padL + 6, ty);
       ctx.restore();
     };
-    drawRefLine(orbY, orbVal, 'rgba(167, 139, 250, 0.88)', 'ORB-H', orbOffset);
-    drawRefLine(meanY, meanVal, 'rgba(251, 191, 36, 0.84)', 'MEAN', meanOffset);
+    drawDashLine(orbY, 'rgba(167, 139, 250, 0.85)');
+    drawDashLine(meanY, 'rgba(251, 191, 36, 0.82)');
 
     /* Spot price hairline */
-    const spot = finiteNum(q.price, candles[candles.length - 1].c);
     if (spot >= minP && spot <= maxP) {
       const sy = toY(spot);
       ctx.strokeStyle = 'rgba(0, 242, 254, 0.72)';
@@ -608,25 +698,55 @@
       ctx.fillRect(cx - bodyW / 2, top, bodyW, bh);
     }
 
+    /* Reference label pills drawn ABOVE candles with clamped overlap avoidance */
+    let orbTy = orbY !== null ? Math.max(padT + 8, Math.min(h - padB - 8, orbY - 9)) : null;
+    let meanTy = meanY !== null ? Math.max(padT + 8, Math.min(h - padB - 8, meanY - 9)) : null;
+    if (orbTy !== null && meanTy !== null && Math.abs(orbTy - meanTy) < 15) {
+      if (orbY <= meanY) {
+        orbTy = Math.max(padT + 8, Math.min(h - padB - 23, orbY - 9));
+        meanTy = Math.min(h - padB - 8, orbTy + 15);
+      } else {
+        meanTy = Math.max(padT + 8, Math.min(h - padB - 23, meanY - 9));
+        orbTy = Math.min(h - padB - 8, meanTy + 15);
+      }
+    }
+    const drawRefPill = function (ty, val, color, label) {
+      if (ty === null) return;
+      ctx.save();
+      ctx.font = '10px "TB0Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const txt = label + ' $' + val.toFixed(1);
+      const tw = ctx.measureText(txt).width + 10;
+      ctx.fillStyle = 'rgba(3, 9, 20, 0.86)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(padL + 2, ty - 7, tw, 14, 5);
+      else ctx.rect(padL + 2, ty - 7, tw, 14);
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.fillText(txt, padL + 7, ty + 0.5);
+      ctx.restore();
+    };
+    drawRefPill(orbTy, orbVal, '#C4B5FD', 'ORB-H');
+    drawRefPill(meanTy, meanVal, '#FCD34D', 'MEAN');
+
     /* Current spot right pill */
-    if (spot > 0) {
-      const pillY = Math.max(padT + 8, Math.min(h - padB - 8, toY(spot)));
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.92)';
+    if (spot > 0 && spotPillY !== null) {
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.94)';
       const rx = padL + plotW + 3;
       const rw = padR - 5;
       const rh = 16;
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(rx, pillY - rh / 2, rw, rh, 8);
-      else ctx.rect(rx, pillY - rh / 2, rw, rh);
+      if (ctx.roundRect) ctx.roundRect(rx, spotPillY - rh / 2, rw, rh, 8);
+      else ctx.rect(rx, spotPillY - rh / 2, rw, rh);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 9.5px "TB0Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(spot.toFixed(1), rx + rw / 2, pillY + 0.5);
+      ctx.fillText(spot.toFixed(1), rx + rw / 2, spotPillY + 0.5);
     }
 
     /* Crosshair scrub overlay */
-    const pill = document.getElementById('chartScrubPill');
     if (ui.scrubIdx !== null && ui.scrubIdx >= 0 && ui.scrubIdx < candles.length) {
       const sc = candles[ui.scrubIdx];
       const cx = padL + step * (ui.scrubIdx + 0.5);
@@ -653,10 +773,10 @@
         const up = finiteNum(sc.c, 0) >= finiteNum(sc.o, 0);
         pill.innerHTML =
           '<span class="text-muted">' + escHtml(fmtHms(sc.t)) + '</span> \u00b7 ' +
-          'O ' + finiteNum(sc.o).toFixed(1) + ' \u00b7 ' +
-          'H ' + finiteNum(sc.h).toFixed(1) + ' \u00b7 ' +
-          'L ' + finiteNum(sc.l).toFixed(1) + ' \u00b7 ' +
-          '<span class="' + (up ? 'text-up' : 'text-down') + '">C ' + finiteNum(sc.c).toFixed(2) + '</span>';
+          'O' + finiteNum(sc.o).toFixed(0) + ' ' +
+          'H' + finiteNum(sc.h).toFixed(0) + ' ' +
+          'L' + finiteNum(sc.l).toFixed(0) + ' ' +
+          '<span class="' + (up ? 'text-up' : 'text-down') + '">C' + finiteNum(sc.c).toFixed(1) + '</span>';
         pill.classList.remove('hidden');
       }
     } else if (pill) {
@@ -669,29 +789,84 @@
   function setupChartScrubbing() {
     const wrap = document.getElementById('chartWrap');
     if (!wrap) return;
-    const handlePointer = function (e) {
+    let activeId = null;
+    let startX = 0;
+    let startY = 0;
+    let engaged = false;
+    let holdTimer = null;
+
+    const scrubAtClientX = function (clientX) {
       const candles = getActiveCandles(appState);
       if (!candles.length) return;
       const rect = wrap.getBoundingClientRect();
       const plotW = Math.max(60, rect.width - 62);
-      const relX = Math.max(0, Math.min(plotW, (e.clientX - rect.left) - 8));
+      const relX = Math.max(0, Math.min(plotW, (clientX - rect.left) - 8));
       const idx = Math.max(0, Math.min(candles.length - 1, Math.floor((relX / plotW) * candles.length)));
       ui.scrubIdx = idx;
+      ui.scrubTs = candles[idx] ? candles[idx].t : null;
       drawPriceChart();
     };
     const clearScrub = function () {
-      if (ui.scrubIdx !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      activeId = null;
+      engaged = false;
+      wrap.style.touchAction = '';
+      if (ui.scrubIdx !== null || ui.scrubTs !== null) {
         ui.scrubIdx = null;
+        ui.scrubTs = null;
         drawPriceChart();
       }
     };
-    wrap.addEventListener('pointerdown', handlePointer);
-    wrap.addEventListener('pointermove', function (e) {
-      if (e.buttons > 0 || e.pointerType === 'mouse' || ui.scrubIdx !== null) handlePointer(e);
+
+    wrap.addEventListener('pointerdown', function (e) {
+      const candles = getActiveCandles(appState);
+      if (!candles.length) return;
+      activeId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      engaged = e.pointerType === 'mouse';
+      clearTimeout(holdTimer);
+      if (engaged) {
+        scrubAtClientX(e.clientX);
+      } else {
+        holdTimer = setTimeout(function () {
+          if (activeId !== e.pointerId) return;
+          engaged = true;
+          wrap.style.touchAction = 'none';
+          try { if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } catch (_err) {}
+          scrubAtClientX(startX);
+        }, 110);
+      }
     });
-    wrap.addEventListener('pointerup', clearScrub);
-    wrap.addEventListener('pointercancel', clearScrub);
-    wrap.addEventListener('pointerleave', clearScrub);
+    wrap.addEventListener('pointermove', function (e) {
+      if (activeId !== e.pointerId) return;
+      if (!engaged) {
+        const dx = Math.abs(e.clientX - startX);
+        const dy = Math.abs(e.clientY - startY);
+        if (dy > 8 && dy >= dx) {
+          clearScrub();
+          return;
+        }
+        if (dx > 8 && dx > dy * 1.15) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+          engaged = true;
+          wrap.style.touchAction = 'none';
+          try { if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } catch (_err) {}
+        }
+      }
+      if (engaged) scrubAtClientX(e.clientX);
+    });
+    wrap.addEventListener('pointerup', function (e) {
+      if (activeId === e.pointerId) clearScrub();
+    });
+    wrap.addEventListener('pointercancel', function (e) {
+      if (activeId === e.pointerId) clearScrub();
+    });
+    wrap.addEventListener('pointerleave', function (e) {
+      if (e.pointerType === 'mouse' && activeId === e.pointerId) clearScrub();
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -700,7 +875,7 @@
   function sparkSvgHtml(hist, color) {
     const arr = Array.isArray(hist) ? hist : [];
     if (arr.length < 2) {
-      return '<svg width="48" height="22" viewBox="0 0 60 36" fill="none"><line x1="4" y1="18" x2="56" y2="18" stroke="' + escHtml(color) + '" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.35"/></svg>';
+      return '<svg width="48" height="22" viewBox="0 0 60 36" fill="none"><line x1="4" y1="18" x2="56" y2="18" stroke="' + escHtml(color) + '" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.60"/></svg>';
     }
     const vals = arr.map(function (pt) { return finiteNum(pt.v !== undefined ? pt.v : pt, 100000); });
     const minV = Math.min.apply(null, vals);
@@ -712,6 +887,29 @@
       return x.toFixed(1) + ',' + y.toFixed(1);
     }).join(' ');
     return '<svg width="48" height="22" viewBox="0 0 60 36" fill="none"><polyline points="' + pts + '" stroke="' + escHtml(color) + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
+  function buildBotCardFields(b) {
+    const roi = finiteNum(b.roi_pct, 0);
+    const levNum = b.leverage_enabled ? finiteNum(b.leverage, 1).toFixed(1) + 'x' : '1.0x';
+    const inPos = Boolean(b.in_position);
+    const side = String(b.position_side || 'LONG').toUpperCase();
+    const sideCls = side === 'SHORT' ? 'bot-pos-badge--short' : 'bot-pos-badge--long';
+    const sideText = side === 'SHORT' ? 'Short' : 'Long';
+    let detailText = cleanIntentText(b.intent, inPos);
+    if (inPos && finiteNum(b.qty, 0) > 0 && finiteNum(b.entry_price, 0) > 0) {
+      detailText = finiteNum(b.qty, 0).toFixed(2) + ' ETH @ ' + fmtUsd(b.entry_price, 2);
+    }
+    const statusHtml = inPos
+      ? '<span class="bot-pos-badge ' + sideCls + ' tb0-mono">' + sideText + ' \u00b7 ' + escHtml(levNum) + '</span><span class="bot-detail tb0-mono">' + escHtml(detailText) + '</span>'
+      : '<span class="bot-lev-quiet tb0-mono">' + escHtml(b.leverage_label || levNum) + ' \u00b7</span><span class="bot-detail">' + escHtml(detailText) + '</span>';
+    return {
+      roi: roi,
+      eqStr: fmtUsd(b.equity, 0),
+      roiStr: fmtSignedPct(roi),
+      statusHtml: statusHtml,
+      sparkHtml: sparkSvgHtml(b.equity_history, b.color || '#00F2FE'),
+    };
   }
 
   function renderBots(state) {
@@ -751,34 +949,58 @@
     if (totalEqEl) totalEqEl.textContent = fmtUsd(totalEq, 0);
     if (totalPnlEl) {
       totalPnlEl.textContent = fmtSignedUsd(netUsd) + ' (' + fmtSignedPct(netPct) + ')';
-      totalPnlEl.className = 'equity-delta tb0-mono ' + (netUsd >= 0 ? 'text-up' : 'text-down');
+      totalPnlEl.className = 'equity-delta tb0-mono ' + (netUsd >= 0 ? 'text-up' : 'text-down') + (ui.masked ? ' tb0-blur' : '');
     }
 
     const listEl = document.getElementById('botsList');
     if (listEl) {
+      const idsSig = strategies.map(function (b) { return b.id; }).join('|');
       const sig = String(ui.masked) + '|' + strategies.map(function (b) {
-        return [b.id, b.rank, Math.round(finiteNum(b.equity)), b.roi_pct, b.in_position, b.qty, b.entry_price, b.intent, (b.equity_history || []).length].join(':');
+        const eh = Array.isArray(b.equity_history) ? b.equity_history : [];
+        const tail = eh.length ? finiteNum(eh[eh.length - 1].v, 0).toFixed(0) : '0';
+        return [
+          b.id, b.rank, Math.round(finiteNum(b.equity)), finiteNum(b.roi_pct, 0).toFixed(2),
+          b.in_position, b.position_side, b.leverage_enabled, b.leverage, b.leverage_label,
+          b.qty, b.entry_price, b.intent, eh.length, tail,
+        ].join(':');
       }).join('|');
       if (sig !== lastBotsSig) {
         lastBotsSig = sig;
         if (!strategies.length) {
+          lastBotsIdsSig = '';
           listEl.innerHTML = '<div class="lg-glass empty-state">Waiting for arena strategies to initialize...</div>';
-        } else {
-          listEl.innerHTML = strategies.map(function (b) {
-            const roi = finiteNum(b.roi_pct, 0);
-            const levNum = b.leverage_enabled ? finiteNum(b.leverage, 1).toFixed(1) + 'x' : '1.0x';
-            const inPos = Boolean(b.in_position);
-            const side = String(b.position_side || 'LONG').toUpperCase();
-            const sideCls = side === 'SHORT' ? 'bot-pos-badge--short' : 'bot-pos-badge--long';
-            const sideText = side === 'SHORT' ? 'Short' : 'Long';
-            let detailText = cleanIntentText(b.intent, inPos);
-            if (inPos && finiteNum(b.qty, 0) > 0 && finiteNum(b.entry_price, 0) > 0) {
-              detailText = finiteNum(b.qty, 0).toFixed(2) + ' ETH @ ' + fmtUsd(b.entry_price, 2);
+        } else if (idsSig === lastBotsIdsSig && listEl.querySelectorAll('.bot-card').length === strategies.length) {
+          const cards = listEl.querySelectorAll('.bot-card');
+          strategies.forEach(function (b, idx) {
+            const card = cards[idx];
+            if (!card) return;
+            const d = buildBotCardFields(b);
+            const rEl = card.querySelector('.bot-rank');
+            const nEl = card.querySelector('.bot-name');
+            const eqEl = card.querySelector('.bot-eq');
+            const roiEl = card.querySelector('.bot-roi');
+            const stEl = card.querySelector('.bot-status-group');
+            const spEl = card.querySelector('.bot-spark');
+            if (rEl) {
+              rEl.textContent = '#' + finiteNum(b.rank, 1);
+              rEl.style.color = b.color || '#E2E8F0';
             }
-            const badgeHtml = inPos
-              ? '<span class="bot-pos-badge ' + sideCls + ' tb0-mono">' + sideText + ' \u00b7 ' + escHtml(levNum) + '</span><span class="bot-detail tb0-mono">' + escHtml(detailText) + '</span>'
-              : '<span class="bot-lev-quiet tb0-mono">' + escHtml(b.leverage_label || levNum) + ' \u00b7</span><span class="bot-detail">' + escHtml(detailText) + '</span>';
-
+            if (nEl) nEl.textContent = cleanBotName(b.name || b.id);
+            if (eqEl) {
+              eqEl.textContent = d.eqStr;
+              eqEl.classList.toggle('tb0-blur', ui.masked);
+            }
+            if (roiEl) {
+              roiEl.textContent = d.roiStr;
+              roiEl.className = 'bot-roi tb0-mono ' + (d.roi >= 0 ? 'text-up' : 'text-down');
+            }
+            if (stEl) stEl.innerHTML = d.statusHtml;
+            if (spEl) spEl.innerHTML = d.sparkHtml;
+          });
+        } else {
+          lastBotsIdsSig = idsSig;
+          listEl.innerHTML = strategies.map(function (b) {
+            const d = buildBotCardFields(b);
             return (
               '<button type="button" class="lg-glass bot-card" data-bot-id="' + escHtml(b.id) + '">' +
                 '<div class="bot-row-1">' +
@@ -787,13 +1009,13 @@
                     '<span class="bot-name">' + escHtml(cleanBotName(b.name || b.id)) + '</span>' +
                   '</div>' +
                   '<div class="bot-eq-group">' +
-                    '<div class="bot-eq tb0-mono ' + (ui.masked ? 'tb0-blur' : '') + '" data-maskable>' + escHtml(fmtUsd(b.equity, 0)) + '</div>' +
-                    '<div class="bot-roi tb0-mono ' + (roi >= 0 ? 'text-up' : 'text-down') + '">' + escHtml(fmtSignedPct(roi)) + '</div>' +
+                    '<div class="bot-eq tb0-mono ' + (ui.masked ? 'tb0-blur' : '') + '" data-maskable>' + escHtml(d.eqStr) + '</div>' +
+                    '<div class="bot-roi tb0-mono ' + (d.roi >= 0 ? 'text-up' : 'text-down') + '">' + escHtml(d.roiStr) + '</div>' +
                   '</div>' +
                 '</div>' +
                 '<div class="bot-row-2">' +
-                  '<div class="bot-status-group">' + badgeHtml + '</div>' +
-                  '<div class="bot-spark">' + sparkSvgHtml(b.equity_history, b.color || '#00F2FE') + '</div>' +
+                  '<div class="bot-status-group">' + d.statusHtml + '</div>' +
+                  '<div class="bot-spark">' + d.sparkHtml + '</div>' +
                 '</div>' +
               '</button>'
             );
@@ -820,7 +1042,10 @@
     const fillsEl = document.getElementById('fillsList');
     if (fillsEl) {
       const topFill = fills[0] || {};
-      const fSig = fills.length + ':' + (topFill.seq || 0) + ':' + (topFill.time || '');
+      const fSig = [
+        String(ui.masked), fills.length, topFill.seq || 0, topFill.time || '',
+        topFill.strategy || '', topFill.action_label || '', topFill.price || 0, topFill.pnl || 0,
+      ].join(':');
       if (fSig !== lastFillsSig) {
         lastFillsSig = fSig;
         if (!fills.length) {
@@ -832,18 +1057,19 @@
             const pnlTxt = isEntry ? 'Entry' : fmtSignedUsd(pnlVal);
             const pnlCls = isEntry ? 'text-muted' : (pnlVal >= 0 ? 'text-up' : 'text-down');
             const actionTxt = String(f.action_label || f.side || 'FILL');
+            const maskCls = ui.masked ? ' tb0-blur' : '';
             return (
               '<div class="lg-glass fill-card">' +
-                '<div class="fill-left">' +
+                '<div class="fill-row-1">' +
                   '<div class="fill-top">' +
                     '<span class="lg-clear-chip chip-mono">' + escHtml(actionTxt) + '</span>' +
-                    '<span class="fill-bot">' + escHtml(f.strategy || '') + '</span>' +
+                    '<span class="fill-bot">' + escHtml(cleanBotName(f.strategy || '')) + '</span>' +
                   '</div>' +
-                  '<div class="fill-meta">' + escHtml(f.reason || '') + ' \u00b7 ' + escHtml(f.time || '') + '</div>' +
+                  '<div class="fill-pnl tb0-mono ' + pnlCls + (isEntry ? '' : maskCls) + '" ' + (isEntry ? '' : 'data-maskable') + '>' + escHtml(pnlTxt) + '</div>' +
                 '</div>' +
-                '<div class="fill-right">' +
-                  '<div class="fill-qty tb0-mono">' + finiteNum(f.qty, 0).toFixed(2) + ' ETH @ ' + escHtml(fmtUsd(f.price, 2)) + '</div>' +
-                  '<div class="fill-pnl tb0-mono ' + pnlCls + '">' + escHtml(pnlTxt) + '</div>' +
+                '<div class="fill-row-2">' +
+                  '<div class="fill-meta">' + escHtml(f.reason || '') + ' \u00b7 ' + escHtml(f.time || '') + '</div>' +
+                  '<div class="fill-qty tb0-mono' + maskCls + '" data-maskable>' + finiteNum(f.qty, 0).toFixed(2) + ' ETH @ ' + escHtml(fmtUsd(f.price, 2)) + '</div>' +
                 '</div>' +
               '</div>'
             );
@@ -875,11 +1101,12 @@
   function eventMatchesFilter(evt, filter) {
     if (filter === 'all') return true;
     const dom = String(evt.domain || '').toLowerCase();
-    const text = ((evt.headline || '') + ' ' + (evt.summary || '') + ' ' + (evt.tickers || []).join(' ')).toLowerCase();
-    if (filter === 'crypto') return dom === 'crypto' || text.indexOf('eth') >= 0 || text.indexOf('btc') >= 0 || text.indexOf('crypto') >= 0;
-    if (filter === 'macro') return dom === 'macro' || dom === 'fx' || text.indexOf('yield') >= 0 || text.indexOf('inflation') >= 0;
-    if (filter === 'fed') return text.indexOf('fed') >= 0 || text.indexOf('fomc') >= 0 || text.indexOf('pce') >= 0 || text.indexOf('cpi') >= 0;
-    if (filter === 'tech') return dom === 'tech' || text.indexOf('semi') >= 0 || text.indexOf('ai') >= 0 || text.indexOf('nvda') >= 0;
+    const tickers = Array.isArray(evt.tickers) ? evt.tickers.map(function (t) { return String(t).toLowerCase(); }) : [];
+    const text = ((evt.headline || '') + ' ' + (evt.summary || '') + ' ' + tickers.join(' ')).toLowerCase();
+    if (filter === 'crypto') return dom === 'crypto' || tickers.indexOf('eth') >= 0 || tickers.indexOf('btc') >= 0 || /\b(eth|ethereum|btc|bitcoin|crypto|defi|sol)\b/.test(text);
+    if (filter === 'macro') return dom === 'macro' || dom === 'fx' || /\b(yield|inflation|treasury|gdp|tariff|macro|fx|dollar)\b/.test(text);
+    if (filter === 'fed') return /\b(fed|fomc|pce|cpi|powell|rate cut|rate hike|central bank)\b/.test(text);
+    if (filter === 'tech') return dom === 'tech' || /\b(semi|semiconductor|ai|nvda|nvidia|gpu|chip|tsmc)\b/.test(text);
     return true;
   }
 
@@ -923,8 +1150,8 @@
       biasEl.textContent = formatBiasLabel(macro.directional_bias) + ' \u00b7 ' + finiteNum(macro.risk_multiplier, 1).toFixed(2) + 'x';
     }
     const hlEl = document.getElementById('macroHeadline');
-    if (hlEl && macro.active_headline) {
-      hlEl.textContent = macro.active_headline;
+    if (hlEl) {
+      hlEl.textContent = macro.active_headline || 'Macro regime balanced. Monitoring recent news telemetry.';
     }
 
     const syncRow = document.getElementById('intelSyncRow');
@@ -952,7 +1179,10 @@
 
     const newsEl = document.getElementById('newsList');
     if (newsEl) {
-      const nSig = ui.intelFilter + '|' + filtered.length + '|' + (filtered[0] ? (filtered[0].id + ':' + filtered[0].article_state) : 'empty');
+      const digest = filtered.map(function (e) {
+        return [e.id, e.sentiment, e.headline || e.raw_title || ''].join(':');
+      }).join('|');
+      const nSig = ui.intelFilter + '|' + (events.length ? 1 : 0) + '|' + filtered.length + '|' + digest;
       if (nSig !== lastNewsSig) {
         lastNewsSig = nSig;
         if (!filtered.length) {
@@ -996,16 +1226,24 @@
     const liveSub = document.getElementById('setLiveSub');
     if (liveSub) liveSub.textContent = state.paused ? 'Feed paused (Paper)' : 'Simulated ETH/USD paper arena';
 
-    setSwitchUi('togAutoEvolve', Boolean(state.auto_evolve_enabled));
+    const autoEvOn = Boolean(state.auto_evolve_enabled);
+    setSwitchUi('togAutoEvolve', autoEvOn);
+    const autoEvSub = document.getElementById('setAutoEvolveSub');
+    if (autoEvSub) {
+      autoEvSub.textContent = autoEvOn ? 'Scheduled evolution or 30 trades' : 'Paused \u00b7 manual evolution only';
+    }
     const selInt = document.getElementById('selEvolveInterval');
     if (selInt && state.auto_evolve_interval_sec && document.activeElement !== selInt) {
-      selInt.value = String(state.auto_evolve_interval_sec);
+      const ivStr = String(state.auto_evolve_interval_sec);
+      if (Array.prototype.some.call(selInt.options, function (opt) { return opt.value === ivStr; })) {
+        selInt.value = ivStr;
+      }
     }
 
     const prefs = state.ui_prefs || {};
     setSwitchUi('togPreload', Boolean(prefs.preload_intel_articles));
     setSwitchUi('togKeepScreen', ui.keepScreen);
-    applyMaskState(ui.masked);
+    setSwitchUi('togMask', ui.masked);
 
     const verBadge = document.getElementById('settingsVersionBadge');
     if (verBadge) verBadge.textContent = ui.appVersion;
@@ -1013,16 +1251,22 @@
     const aiKeySub = document.getElementById('setAiKeySub');
     if (aiKeySub) {
       const model = (setupStatus && setupStatus.gemini_model) || prefs.gemini_model || DEFAULT_MODEL;
-      const aiOnline = Boolean(setupStatus && setupStatus.ai_online);
-      const keyOk = Boolean(setupStatus && setupStatus.gemini_key_configured);
-      const statusTxt = aiOnline ? 'Connected' : (keyOk ? 'Key Saved (Offline)' : 'Pure Math Standby');
+      const hubAi = (state.intel_hub && state.intel_hub.ai) || {};
+      const hubOnline = String(hubAi.status || '').toUpperCase() === 'ONLINE';
+      const keyOk = setupStatus ? Boolean(setupStatus.gemini_key_configured) : hubOnline;
+      const aiOnline = hubOnline || Boolean(setupStatus && setupStatus.ai_online && keyOk);
+      const statusTxt = aiOnline ? 'Connected' : (keyOk ? 'Key Saved (Standby)' : 'Pure Math Standby');
       aiKeySub.textContent = statusTxt + ' \u00b7 ' + model;
     }
 
     const updSub = document.getElementById('setUpdateSub');
     const updRow = document.getElementById('updateInstallRow');
-    if (updSub && !ui.pendingUpdate) {
-      updSub.textContent = 'Current: ' + ui.appVersion;
+    if (updSub) {
+      if (ui.pendingUpdate && ui.pendingUpdate.latest_version) {
+        updSub.textContent = 'Available: ' + ui.pendingUpdate.latest_version;
+      } else {
+        updSub.textContent = ui.updateStatusText || ('Current: ' + ui.appVersion);
+      }
     }
     if (updRow) {
       const canInstall = Boolean(ui.pendingUpdate && ui.pendingUpdate.download_url && ui.allowSelfUpdate);
@@ -1030,8 +1274,18 @@
     }
   }
 
+  function updateOfflineBanner(state) {
+    const banner = document.getElementById('tb0OfflineBanner');
+    if (!banner || !state) return;
+    const q = state.quote || {};
+    const readyForOfflineNotice = (Date.now() - bootTs > 10000) || Boolean(state.is_bootstrapped);
+    const showOffline = Boolean(q.is_offline) && !ui.onboardingMandatory && readyForOfflineNotice;
+    banner.classList.toggle('hidden', !showOffline);
+  }
+
   function renderCurrentView() {
     if (!appState) return;
+    updateOfflineBanner(appState);
     if (ui.tab === 'market') renderMarket(appState);
     else if (ui.tab === 'bots') renderBots(appState);
     else if (ui.tab === 'intel') renderIntel(appState);
@@ -1050,11 +1304,18 @@
   }
 
   function openSheet(kind) {
+    clearTimeout(sheetCloseTimer);
+    sheetCloseTimer = null;
     clearTimersOnSheetClose();
     if (!ui.activeSheet && document.activeElement && document.activeElement !== document.body) {
       lastSheetTrigger = document.activeElement;
     }
     ui.activeSheet = kind;
+    ui.sheetActionBusy = false;
+    const stage = document.getElementById('tb0Stage');
+    if (stage) {
+      stage.style.transformOrigin = '50% ' + Math.round(window.scrollY + window.innerHeight * 0.45) + 'px';
+    }
     document.documentElement.classList.add('has-sheet');
     document.body.classList.add('has-sheet');
     const host = document.getElementById('tb0SheetHost');
@@ -1075,30 +1336,43 @@
     }
   }
 
-  function closeSheet() {
-    if (ui.onboardingMandatory) {
-      ui.onboardingMandatory = false;
-      submitSetupSave(true);
-      return;
-    }
+  function closeSheet(force) {
+    if (ui.sheetActionBusy && !force) return;
+    if (ui.onboardingMandatory && !force) return;
     clearTimersOnSheetClose();
     ui.activeSheet = null;
+    ui.sheetActionBusy = false;
     document.documentElement.classList.remove('has-sheet');
     document.body.classList.remove('has-sheet');
     const host = document.getElementById('tb0SheetHost');
-    if (host) {
-      host.classList.add('hidden');
-      host.setAttribute('aria-hidden', 'true');
-      host.innerHTML = '';
-    }
-    if (lastSheetTrigger && typeof lastSheetTrigger.focus === 'function' && document.contains(lastSheetTrigger)) {
-      const toRestore = lastSheetTrigger;
-      lastSheetTrigger = null;
-      requestAnimationFrame(function () {
-        try { toRestore.focus({ preventScroll: true }); } catch (_e) { toRestore.focus(); }
-      });
+    const finishClear = function () {
+      sheetCloseTimer = null;
+      if (ui.activeSheet) return;
+      if (host) {
+        host.classList.add('hidden');
+        host.setAttribute('aria-hidden', 'true');
+        host.innerHTML = '';
+      }
+      if (lastSheetTrigger && typeof lastSheetTrigger.focus === 'function' && document.contains(lastSheetTrigger)) {
+        const toRestore = lastSheetTrigger;
+        lastSheetTrigger = null;
+        requestAnimationFrame(function () {
+          try { toRestore.focus({ preventScroll: true }); } catch (_e) { toRestore.focus(); }
+        });
+      } else {
+        lastSheetTrigger = null;
+      }
+    };
+    if (!force && host && host.firstElementChild) {
+      const bd = host.querySelector('.lg-sheet-backdrop, .lg-modal-backdrop');
+      const panel = host.querySelector('.lg-sheet-panel, .lg-modal-panel');
+      if (bd) bd.classList.add('is-closing');
+      if (panel) panel.classList.add('is-closing');
+      clearTimeout(sheetCloseTimer);
+      sheetCloseTimer = setTimeout(finishClear, 185);
     } else {
-      lastSheetTrigger = null;
+      clearTimeout(sheetCloseTimer);
+      finishClear();
     }
   }
 
@@ -1129,9 +1403,20 @@
     const evKnown = b.mc_verdict && b.expected_r !== null && b.expected_r !== undefined;
     const evPass = b.ev_passed === true;
     const evCls = !evKnown ? '' : (evPass ? 'sheet-ev-pill--pass' : 'sheet-ev-pill--block');
-    const evText = evKnown
-      ? ('Monte Carlo Gate \u00b7 ' + String(b.mc_verdict) + ' (EV ' + (finiteNum(b.expected_r) >= 0 ? '+' : '') + finiteNum(b.expected_r).toFixed(2) + 'R \u00b7 Win ' + finiteNum(b.target_prob, 0).toFixed(0) + '%)')
-      : ('Monte Carlo Gate \u00b7 ' + (b.mc_verdict || 'Awaiting next entry setup'));
+    const rawProb = finiteNum(b.target_prob, 0);
+    const winPct = (rawProb > 0 && rawProb <= 1.0) ? (rawProb * 100) : rawProb;
+    const verdictStr = String(b.mc_verdict || '');
+    const verdictHasMetrics = /\(EV\b|Win\s+\d+%/i.test(verdictStr);
+    let evText;
+    if (!evKnown) {
+      evText = 'MC Gate \u00b7 ' + (verdictStr || 'Awaiting entry setup');
+    } else if (verdictHasMetrics) {
+      evText = 'MC Gate \u00b7 ' + verdictStr;
+    } else {
+      const evVal = (finiteNum(b.expected_r) >= 0 ? '+' : '') + finiteNum(b.expected_r).toFixed(2) + 'R';
+      const winPart = winPct > 0 ? (' \u00b7 Win ' + winPct.toFixed(0) + '%') : '';
+      evText = 'MC Gate \u00b7 ' + verdictStr + ' (EV ' + evVal + winPart + ')';
+    }
 
     const eqHist = Array.isArray(b.equity_history) ? b.equity_history : [];
     let eqPts = '4,34 276,34';
@@ -1146,7 +1431,11 @@
         return x.toFixed(1) + ',' + y.toFixed(1);
       }).join(' ');
     }
+    const gp = b.genome_params || {};
     return {
+      rankNum: finiteNum(b.rank, 1),
+      color: b.color || '#00F2FE',
+      name: cleanBotName(b.name || b.id),
       roi: roi,
       levLabel: levLabel,
       statusCls: statusCls,
@@ -1159,7 +1448,51 @@
       tp: b.take_profit ? fmtUsd(b.take_profit, 2) : '\u2014',
       evCls: evCls,
       evText: evText,
+      gpRisk: finiteNum(gp.risk_per_trade_pct, 1.0).toFixed(2) + '%',
+      gpStop: finiteNum(gp.stop_loss_pct, 1.5).toFixed(2) + '%',
+      gpNews: finiteNum(gp.news_sensitivity, 0.5).toFixed(2),
     };
+  }
+
+  function renderBotModalInnerHtml(b) {
+    const v = computeBotSheetValues(b);
+    return (
+      '<div class="modal-header">' +
+        '<div class="modal-title-stack">' +
+          '<div class="sheet-title-row">' +
+            '<span data-live="bot-rank" class="lg-clear-chip bot-rank tb0-mono" style="color:' + escHtml(v.color) + '">#' + v.rankNum + '</span>' +
+            '<h2 data-live="bot-name" class="sheet-title">' + escHtml(v.name) + '</h2>' +
+          '</div>' +
+          '<div class="modal-meta-row">' +
+            '<span data-live="bot-lev" class="lg-clear-chip chip-mono">' + escHtml(v.levLabel) + '</span>' +
+            '<span data-live="bot-status" class="' + v.statusCls + '">' + escHtml(v.statusText) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="lg-clear-chip sheet-close-btn" data-close-sheet aria-label="Close">&times;</button>' +
+      '</div>' +
+      '<div class="sheet-subcard sheet-card">' +
+        '<div class="news-top" style="margin-bottom:6px;">' +
+          '<span class="sheet-metric-label">Session equity curve</span>' +
+          '<span data-live="bot-eq" data-maskable class="tb0-mono ' + (v.roi >= 0 ? 'text-up' : 'text-down') + (ui.masked ? ' tb0-blur' : '') + '">' + escHtml(v.eqText) + '</span>' +
+        '</div>' +
+        '<svg viewBox="0 0 280 62" style="width:100%;height:60px;display:block;" aria-hidden="true">' +
+          '<polyline data-live="bot-poly" points="' + v.eqPts + '" fill="none" stroke="' + escHtml(v.color) + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>' +
+      '</div>' +
+      '<div class="sheet-grid-2">' +
+        '<div class="sheet-subcard sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Win / Max DD</div><div data-live="bot-wrdd" class="sheet-metric-val tb0-mono">' + escHtml(v.wrDd) + '</div></div>' +
+        '<div class="sheet-subcard sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Sharpe Ratio</div><div data-live="bot-sharpe" class="sheet-metric-val tb0-mono">' + escHtml(v.sharpe) + '</div></div>' +
+        '<div class="sheet-subcard sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Stop Loss</div><div data-live="bot-sl" class="sheet-metric-val text-danger tb0-mono">' + escHtml(v.sl) + '</div></div>' +
+        '<div class="sheet-subcard sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Take Profit</div><div data-live="bot-tp" class="sheet-metric-val text-up tb0-mono">' + escHtml(v.tp) + '</div></div>' +
+      '</div>' +
+      '<div data-live="bot-ev" class="sheet-ev-pill tb0-mono ' + v.evCls + '">' + escHtml(v.evText) + '</div>' +
+      '<div class="settings-section-label">Genome parameters</div>' +
+      '<div class="sheet-grid-3">' +
+        '<div class="lg-clear-chip sheet-card" style="margin-bottom:0;padding:8px 9px;"><div class="sheet-metric-label">Risk/Trade</div><div data-live="bot-gp-risk" class="sheet-metric-val tb0-mono">' + v.gpRisk + '</div></div>' +
+        '<div class="lg-clear-chip sheet-card" style="margin-bottom:0;padding:8px 9px;"><div class="sheet-metric-label">Stop %</div><div data-live="bot-gp-stop" class="sheet-metric-val tb0-mono">' + v.gpStop + '</div></div>' +
+        '<div class="lg-clear-chip sheet-card" style="margin-bottom:0;padding:8px 9px;"><div class="sheet-metric-label">News Sens</div><div data-live="bot-gp-news" class="sheet-metric-val tb0-mono">' + v.gpNews + '</div></div>' +
+      '</div>'
+    );
   }
 
   function updateOpenSheetLive() {
@@ -1171,7 +1504,21 @@
       const strategies = appState.strategies || [];
       const b = strategies.find(function (x) { return x.id === ui.selectedBotId; }) || strategies[0];
       if (!b) return;
+      const panel = host.querySelector('.lg-modal-panel');
+      if (panel && panel.dataset.botLoading === '1') {
+        delete panel.dataset.botLoading;
+        panel.style.setProperty('--bot-accent', b.color || '#00F2FE');
+        panel.innerHTML = renderBotModalInnerHtml(b);
+        panel.querySelectorAll('[data-close-sheet]').forEach(function (btn) {
+          btn.addEventListener('click', function () { closeSheet(); });
+        });
+        return;
+      }
       const v = computeBotSheetValues(b);
+      if (panel) panel.style.setProperty('--bot-accent', v.color);
+      const rankEl = host.querySelector('[data-live="bot-rank"]');
+      const nameEl = host.querySelector('[data-live="bot-name"]');
+      const levEl = host.querySelector('[data-live="bot-lev"]');
       const statusEl = host.querySelector('[data-live="bot-status"]');
       const eqEl = host.querySelector('[data-live="bot-eq"]');
       const polyEl = host.querySelector('[data-live="bot-poly"]');
@@ -1180,15 +1527,27 @@
       const slEl = host.querySelector('[data-live="bot-sl"]');
       const tpEl = host.querySelector('[data-live="bot-tp"]');
       const evEl = host.querySelector('[data-live="bot-ev"]');
+      const gpRiskEl = host.querySelector('[data-live="bot-gp-risk"]');
+      const gpStopEl = host.querySelector('[data-live="bot-gp-stop"]');
+      const gpNewsEl = host.querySelector('[data-live="bot-gp-news"]');
+      if (rankEl) {
+        rankEl.textContent = '#' + v.rankNum;
+        rankEl.style.color = v.color;
+      }
+      if (nameEl) nameEl.textContent = v.name;
+      if (levEl) levEl.textContent = v.levLabel;
       if (statusEl) {
         statusEl.textContent = v.statusText;
         statusEl.className = v.statusCls;
       }
       if (eqEl) {
         eqEl.textContent = v.eqText;
-        eqEl.className = 'tb0-mono ' + (v.roi >= 0 ? 'text-up' : 'text-down');
+        eqEl.className = 'tb0-mono ' + (v.roi >= 0 ? 'text-up' : 'text-down') + (ui.masked ? ' tb0-blur' : '');
       }
-      if (polyEl) polyEl.setAttribute('points', v.eqPts);
+      if (polyEl) {
+        polyEl.setAttribute('points', v.eqPts);
+        polyEl.setAttribute('stroke', v.color);
+      }
       if (wrEl) wrEl.textContent = v.wrDd;
       if (shpEl) shpEl.textContent = v.sharpe;
       if (slEl) slEl.textContent = v.sl;
@@ -1197,16 +1556,35 @@
         evEl.textContent = v.evText;
         evEl.className = 'sheet-ev-pill tb0-mono ' + v.evCls;
       }
+      if (gpRiskEl) gpRiskEl.textContent = v.gpRisk;
+      if (gpStopEl) gpStopEl.textContent = v.gpStop;
+      if (gpNewsEl) gpNewsEl.textContent = v.gpNews;
     } else if (ui.activeSheet === 'aiDiag') {
       const ai = (appState.intel_hub && appState.intel_hub.ai) || {};
       const used = finiteNum(ai.tokens_used, 0);
       const saved = finiteNum(ai.tokens_saved, 0);
       const total = used + saved;
       const savedPct = total > 0 ? Math.round((saved / total) * 100) : 0;
+      const usedPct = total > 0 ? (100 - savedPct) : 100;
+      const diag = String(ai.diagnosis || 'ok');
+      let diagMsg = '';
+      if (diag === 'quota_exhausted') diagMsg = 'Daily Gemini token budget reached. Harvester running in Safe Standby.';
+      else if (diag === 'connection_problem') diagMsg = 'Gemini endpoint unreachable. Check API key or internet connection.';
+      const diagEl = host.querySelector('[data-live="ai-diag"]');
+      const modEl = host.querySelector('[data-live="ai-model"]');
       const reqEl = host.querySelector('[data-live="ai-req"]');
       const tokEl = host.querySelector('[data-live="ai-tokens"]');
+      const barUsed = host.querySelector('[data-live="ai-bar-used"]');
+      const barSaved = host.querySelector('[data-live="ai-bar-saved"]');
+      if (diagEl) {
+        diagEl.textContent = diagMsg;
+        diagEl.classList.toggle('hidden', !diagMsg);
+      }
+      if (modEl) modEl.textContent = ai.model_commander || DEFAULT_MODEL;
       if (reqEl) reqEl.textContent = finiteNum(ai.successful_requests, 0) + ' OK \u00b7 ' + finiteNum(ai.failed_requests, 0) + ' Fail';
       if (tokEl) tokEl.textContent = used.toLocaleString('en-US') + ' used \u00b7 ' + savedPct + '% dedup saved';
+      if (barUsed) barUsed.style.width = usedPct + '%';
+      if (barSaved) barSaved.style.width = savedPct + '%';
     }
   }
 
@@ -1240,7 +1618,7 @@
     if (!b) {
       return (
         '<div class="lg-modal-backdrop" data-close-backdrop>' +
-          '<div class="lg-modal-panel" role="dialog" aria-modal="true">' +
+          '<div class="lg-modal-panel" role="dialog" aria-modal="true" tabindex="-1" data-bot-loading="1">' +
             '<div class="modal-header">' +
               '<div class="modal-title-stack"><h2 class="sheet-title">Strategy</h2></div>' +
               '<button type="button" class="lg-clear-chip sheet-close-btn" data-close-sheet aria-label="Close">&times;</button>' +
@@ -1251,47 +1629,10 @@
       );
     }
 
-    const v = computeBotSheetValues(b);
-    const gp = b.genome_params || {};
-
     return (
       '<div class="lg-modal-backdrop" data-close-backdrop>' +
-        '<div class="lg-modal-panel" role="dialog" aria-modal="true" style="--bot-accent:' + escHtml(b.color || '#00F2FE') + '">' +
-          '<div class="modal-header">' +
-            '<div class="modal-title-stack">' +
-              '<div class="sheet-title-row">' +
-                '<span class="lg-clear-chip bot-rank tb0-mono" style="color:' + escHtml(b.color || '#E2E8F0') + '">#' + finiteNum(b.rank, 1) + '</span>' +
-                '<h2 class="sheet-title">' + escHtml(cleanBotName(b.name || b.id)) + '</h2>' +
-              '</div>' +
-              '<div class="modal-meta-row">' +
-                '<span class="lg-clear-chip chip-mono">' + escHtml(v.levLabel) + '</span>' +
-                '<span data-live="bot-status" class="' + v.statusCls + '">' + escHtml(v.statusText) + '</span>' +
-              '</div>' +
-            '</div>' +
-            '<button type="button" class="lg-clear-chip sheet-close-btn" data-close-sheet aria-label="Close">&times;</button>' +
-          '</div>' +
-          '<div class="lg-glass sheet-card">' +
-            '<div class="news-top" style="margin-bottom:6px;">' +
-              '<span class="sheet-metric-label">Session equity curve</span>' +
-              '<span data-live="bot-eq" class="tb0-mono ' + (v.roi >= 0 ? 'text-up' : 'text-down') + '">' + escHtml(v.eqText) + '</span>' +
-            '</div>' +
-            '<svg viewBox="0 0 280 62" style="width:100%;height:60px;display:block;" aria-hidden="true">' +
-              '<polyline data-live="bot-poly" points="' + v.eqPts + '" fill="none" stroke="' + escHtml(b.color || '#00F2FE') + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-            '</svg>' +
-          '</div>' +
-          '<div class="sheet-grid-2">' +
-            '<div class="lg-glass sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Win / Max DD</div><div data-live="bot-wrdd" class="sheet-metric-val tb0-mono">' + escHtml(v.wrDd) + '</div></div>' +
-            '<div class="lg-glass sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Sharpe Ratio</div><div data-live="bot-sharpe" class="sheet-metric-val tb0-mono">' + escHtml(v.sharpe) + '</div></div>' +
-            '<div class="lg-glass sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Stop Loss</div><div data-live="bot-sl" class="sheet-metric-val text-danger tb0-mono">' + escHtml(v.sl) + '</div></div>' +
-            '<div class="lg-glass sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Take Profit</div><div data-live="bot-tp" class="sheet-metric-val text-up tb0-mono">' + escHtml(v.tp) + '</div></div>' +
-          '</div>' +
-          '<div data-live="bot-ev" class="sheet-ev-pill tb0-mono ' + v.evCls + '">' + escHtml(v.evText) + '</div>' +
-          '<div class="settings-section-label">Genome parameters</div>' +
-          '<div class="sheet-grid-3 tb0-mono">' +
-            '<div class="lg-clear-chip sheet-card" style="margin-bottom:0;padding:8px 9px;"><div class="sheet-metric-label">Risk/Trade</div><div class="sheet-metric-val">' + finiteNum(gp.risk_per_trade_pct, 1.0).toFixed(2) + '%</div></div>' +
-            '<div class="lg-clear-chip sheet-card" style="margin-bottom:0;padding:8px 9px;"><div class="sheet-metric-label">Stop %</div><div class="sheet-metric-val">' + finiteNum(gp.stop_loss_pct, 1.5).toFixed(2) + '%</div></div>' +
-            '<div class="lg-clear-chip sheet-card" style="margin-bottom:0;padding:8px 9px;"><div class="sheet-metric-label">News Sens</div><div class="sheet-metric-val">' + finiteNum(gp.news_sensitivity, 0.5).toFixed(2) + '</div></div>' +
-          '</div>' +
+        '<div class="lg-modal-panel" role="dialog" aria-modal="true" tabindex="-1" style="--bot-accent:' + escHtml(b.color || '#00F2FE') + '">' +
+          renderBotModalInnerHtml(b) +
         '</div>' +
       '</div>'
     );
@@ -1308,11 +1649,12 @@
     ];
     const src = String(text || '').trim();
     if (!src) return [];
-    const pattern = new RegExp('(' + headings.map(function (h) { return h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'g');
+    const pattern = new RegExp('(?:^|\\n)\\s*(?:#+\\s*)?(?:' + headings.map(function (h) { return h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')(?=\\s*[:\\n\\-])', 'g');
     const matches = [];
     let m;
     while ((m = pattern.exec(src)) !== null) {
-      matches.push({ heading: m[1], index: m.index, len: m[0].length });
+      const heading = m[0].replace(/^[\s#]+/, '').trim();
+      matches.push({ heading: heading, index: m.index, len: m[0].length });
     }
     if (!matches.length) {
       return src.split(/\n{2,}/).filter(Boolean).map(function (p) {
@@ -1320,6 +1662,8 @@
       });
     }
     const sections = [];
+    const lead = src.slice(0, matches[0].index).trim();
+    if (lead) sections.push({ title: 'Summary', body: lead });
     for (let i = 0; i < matches.length; i++) {
       const start = matches[i].index + matches[i].len;
       const end = (i + 1 < matches.length) ? matches[i + 1].index : src.length;
@@ -1329,41 +1673,44 @@
     return sections;
   }
 
-  function buildArticleSheetHtml() {
-    const events = (appState && appState.intel_hub && appState.intel_hub.events) || [];
-    const evt = events.find(function (e) { return e.id === ui.selectedEventId; });
-    if (!evt) {
-      return '<div class="lg-sheet-backdrop" data-close-backdrop><div class="lg-sheet-panel">' + sheetHeaderHtml('<h2 class="sheet-title">Intelligence Brief</h2>') + '<p class="sheet-sub">Event unavailable.</p></div></div>';
-    }
+  function renderArticleInnerBodyHtml(evt) {
     const cached = articleCache[evt.id];
-    const sent = finiteNum(evt.sentiment, 0);
-    const sentTxt = (sent >= 0 ? '+' : '') + sent.toFixed(2);
-    const tickers = Array.isArray(evt.tickers) ? evt.tickers.slice(0, 5) : [];
-
-    let bodyHtml = '';
     if (cached && cached.ok && cached.article) {
       const sections = parseArticleSections(cached.article);
-      bodyHtml = sections.map(function (sec) {
-        return '<div class="lg-glass sheet-card"><div class="sheet-metric-label" style="color:#7DD3FC;font-weight:600;margin-bottom:4px;">' + escHtml(sec.title) + '</div><p class="sheet-sub" style="margin:0;color:#E2E8F0;">' + escHtml(sec.body) + '</p></div>';
+      return sections.map(function (sec) {
+        return '<div class="sheet-subcard sheet-card"><div class="sheet-metric-label" style="color:#7DD3FC;font-weight:600;margin-bottom:4px;">' + escHtml(sec.title) + '</div><p class="sheet-sub" style="margin:0;color:#E2E8F0;">' + escHtml(sec.body) + '</p></div>';
       }).join('');
-    } else if (cached && cached.ok === false) {
-      bodyHtml =
-        '<div class="lg-glass sheet-card">' +
+    }
+    if (cached && cached.ok === false) {
+      return (
+        '<div class="sheet-subcard sheet-card">' +
           '<div class="sheet-metric-label text-warn" style="font-weight:600;margin-bottom:4px;">Full brief unavailable</div>' +
           '<p class="sheet-sub" style="margin-bottom:8px;">' + escHtml(cached.reason || 'Gemini AI standby or offline.') + '</p>' +
           '<p class="sheet-sub" style="margin-bottom:10px;color:#E2E8F0;">Summary: ' + escHtml(evt.summary || '') + '</p>' +
           '<button type="button" id="btnRetryArticle" class="tb0-cta-pill lg-pill-prism full-cta">Retry Article</button>' +
-        '</div>';
-    } else {
-      const pct = Math.max(10, finiteNum(evt.article_progress, 15));
-      const stage = evt.article_stage || 'Generating English intelligence brief...';
-      bodyHtml =
-        '<div class="lg-glass sheet-card">' +
-          '<div class="sheet-metric-label" style="color:#7DD3FC;margin-bottom:6px;">' + escHtml(stage) + '</div>' +
-          '<div class="sync-track"><div class="sync-fill" style="width:' + pct + '%;"></div></div>' +
-          '<p class="sheet-sub" style="margin-top:10px;margin-bottom:0;">Summary: ' + escHtml(evt.summary || '') + '</p>' +
-        '</div>';
+        '</div>'
+      );
     }
+    const pct = Math.max(10, finiteNum(evt.article_progress, 15));
+    const stage = evt.article_stage || 'Generating English intelligence brief...';
+    return (
+      '<div class="sheet-subcard sheet-card">' +
+        '<div data-live="art-stage" class="sheet-metric-label" style="color:#7DD3FC;margin-bottom:6px;">' + escHtml(stage) + '</div>' +
+        '<div class="sync-track"><div data-live="art-fill" class="sync-fill" style="width:' + pct + '%;"></div></div>' +
+        '<p class="sheet-sub" style="margin-top:10px;margin-bottom:0;">Summary: ' + escHtml(evt.summary || '') + '</p>' +
+      '</div>'
+    );
+  }
+
+  function buildArticleSheetHtml() {
+    const events = (appState && appState.intel_hub && appState.intel_hub.events) || [];
+    const evt = events.find(function (e) { return e.id === ui.selectedEventId; }) || ui.selectedEventObj;
+    if (!evt) {
+      return '<div class="lg-sheet-backdrop" data-close-backdrop><div class="lg-sheet-panel" role="dialog" aria-modal="true" tabindex="-1">' + sheetHeaderHtml('<h2 class="sheet-title">Intelligence Brief</h2>') + '<p class="sheet-sub">Event unavailable.</p></div></div>';
+    }
+    const sent = finiteNum(evt.sentiment, 0);
+    const sentTxt = (sent >= 0 ? '+' : '') + sent.toFixed(2);
+    const tickers = Array.isArray(evt.tickers) ? evt.tickers.slice(0, 5) : [];
 
     return (
       '<div class="lg-sheet-backdrop" data-close-backdrop>' +
@@ -1374,7 +1721,7 @@
             '<span class="lg-clear-chip ticker-chip tb0-mono">' + escHtml(sentTxt) + '</span>' +
             tickers.map(function (t) { return '<span class="lg-clear-chip ticker-chip tb0-mono">' + escHtml(t) + '</span>'; }).join('') +
           '</div>' +
-          bodyHtml +
+          '<div data-live="art-body">' + renderArticleInnerBodyHtml(evt) + '</div>' +
         '</div>' +
       '</div>'
     );
@@ -1396,16 +1743,16 @@
       '<div class="lg-sheet-backdrop" data-close-backdrop>' +
         '<div class="lg-sheet-panel" role="dialog" aria-modal="true" tabindex="-1">' +
           sheetHeaderHtml('<h2 class="sheet-title">Gemini AI Diagnostics</h2>') +
-          (diagMsg ? '<div class="sheet-ev-pill sheet-ev-pill--block">' + escHtml(diagMsg) + '</div>' : '') +
+          '<div data-live="ai-diag" class="sheet-ev-pill sheet-ev-pill--block' + (diagMsg ? '' : ' hidden') + '">' + escHtml(diagMsg) + '</div>' +
           '<div class="sheet-grid-2">' +
-            '<div class="lg-glass sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Model</div><div class="sheet-metric-val tb0-mono" style="font-size:11.5px;">' + escHtml(ai.model_commander || DEFAULT_MODEL) + '</div></div>' +
-            '<div class="lg-glass sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Requests</div><div data-live="ai-req" class="sheet-metric-val tb0-mono">' + finiteNum(ai.successful_requests, 0) + ' OK \u00b7 ' + finiteNum(ai.failed_requests, 0) + ' Fail</div></div>' +
+            '<div class="sheet-subcard sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Model</div><div data-live="ai-model" class="sheet-metric-val tb0-mono" style="font-size:11.5px;overflow-wrap:break-word;">' + escHtml(ai.model_commander || DEFAULT_MODEL) + '</div></div>' +
+            '<div class="sheet-subcard sheet-card" style="margin-bottom:0;"><div class="sheet-metric-label">Requests</div><div data-live="ai-req" class="sheet-metric-val tb0-mono">' + finiteNum(ai.successful_requests, 0) + ' OK \u00b7 ' + finiteNum(ai.failed_requests, 0) + ' Fail</div></div>' +
           '</div>' +
-          '<div class="lg-glass sheet-card" style="margin-top:10px;">' +
-            '<div class="news-top" style="margin-bottom:6px;"><span class="sheet-metric-label">Token utilization</span><span data-live="ai-tokens" class="tb0-mono">' + used.toLocaleString('en-US') + ' used \u00b7 ' + savedPct + '% dedup saved</span></div>' +
+          '<div class="sheet-subcard sheet-card">' +
+            '<div class="news-top" style="margin-bottom:6px;flex-wrap:wrap;gap:4px 8px;"><span class="sheet-metric-label">Token usage</span><span data-live="ai-tokens" class="tb0-mono">' + used.toLocaleString('en-US') + ' used \u00b7 ' + savedPct + '% dedup saved</span></div>' +
             '<div class="sync-track" style="height:8px;display:flex;">' +
-              '<div style="height:100%;width:' + usedPct + '%;background:#38BDF8;"></div>' +
-              '<div style="height:100%;width:' + savedPct + '%;background:#10F5A0;"></div>' +
+              '<div data-live="ai-bar-used" style="height:100%;width:' + usedPct + '%;background:#38BDF8;"></div>' +
+              '<div data-live="ai-bar-saved" style="height:100%;width:' + savedPct + '%;background:#10F5A0;"></div>' +
             '</div>' +
           '</div>' +
           '<button type="button" id="btnSheetRefreshIntel" class="tb0-cta-pill lg-pill-prism full-cta">Refresh News Analysis</button>' +
@@ -1414,27 +1761,33 @@
     );
   }
 
+  function renderProbePillHtml() {
+    const keyConfigured = setupStatus ? Boolean(setupStatus.gemini_key_configured) : false;
+    const aiOnline = setupStatus ? Boolean(setupStatus.ai_online) : false;
+    if (ui.setupProbeMsg) {
+      return '<div data-live="setup-probe" class="sheet-ev-pill ' + (ui.setupProbeOk ? 'sheet-ev-pill--pass' : 'sheet-ev-pill--block') + '" style="margin-top:8px;margin-bottom:0;">' + escHtml(ui.setupProbeMsg) + '</div>';
+    }
+    if (aiOnline) {
+      return '<div data-live="setup-probe" class="sheet-ev-pill sheet-ev-pill--pass" style="margin-top:8px;margin-bottom:0;">Gemini AI Connected (Keystore)</div>';
+    }
+    if (keyConfigured) {
+      return '<div data-live="setup-probe" class="sheet-ev-pill" style="margin-top:8px;margin-bottom:0;">Key saved in Android Keystore (standby or unverified)</div>';
+    }
+    return '<div data-live="setup-probe" class="sheet-ev-pill" style="margin-top:8px;margin-bottom:0;">Optional: continue without a key for Pure Math Standby</div>';
+  }
+
   function buildAiSetupSheetHtml() {
     const models = (setupStatus && Array.isArray(setupStatus.allowed_models) && setupStatus.allowed_models.length)
       ? setupStatus.allowed_models
       : [DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-    const activeModel = (setupStatus && setupStatus.gemini_model) || DEFAULT_MODEL;
-    const preloadOn = setupStatus ? Boolean(setupStatus.preload_intel_articles) : false;
+    const activeModel = ui.setupModelDraft || (setupStatus && setupStatus.gemini_model) || DEFAULT_MODEL;
+    const preloadOn = Boolean(ui.setupPreloadDraft);
     const keyConfigured = setupStatus ? Boolean(setupStatus.gemini_key_configured) : false;
-    const aiOnline = setupStatus ? Boolean(setupStatus.ai_online) : false;
-
-    const probePill = ui.setupProbeMsg
-      ? '<div class="sheet-ev-pill ' + (ui.setupProbeOk ? 'sheet-ev-pill--pass' : 'sheet-ev-pill--block') + '" style="margin-top:8px;margin-bottom:0;">' + escHtml(ui.setupProbeMsg) + '</div>'
-      : (aiOnline
-          ? '<div class="sheet-ev-pill sheet-ev-pill--pass" style="margin-top:8px;margin-bottom:0;">Gemini AI Connected (Keystore)</div>'
-          : (keyConfigured
-              ? '<div class="sheet-ev-pill" style="margin-top:8px;margin-bottom:0;">Key saved in Android Keystore (offline or unverified)</div>'
-              : '<div class="sheet-ev-pill" style="margin-top:8px;margin-bottom:0;">Optional: continue without a key for Pure Math Standby</div>'));
 
     return (
-      '<div class="lg-sheet-backdrop" data-close-backdrop>' +
+      '<div class="lg-sheet-backdrop"' + (ui.onboardingMandatory ? '' : ' data-close-backdrop') + '>' +
         '<div class="lg-sheet-panel" role="dialog" aria-modal="true" tabindex="-1">' +
-          sheetHeaderHtml('<h2 class="sheet-title">TradeBot0 AI Setup</h2>', false) +
+          sheetHeaderHtml('<h2 class="sheet-title">TradeBot0 AI Setup</h2>', ui.onboardingMandatory) +
           '<p class="sheet-sub">Optional: your Gemini key is encrypted inside Android Keystore and used only for market news and regime analysis. Continue without a key to run Pure Math Standby.</p>' +
           '<div class="field-group">' +
             '<div class="field-label-row">' +
@@ -1442,11 +1795,11 @@
               '<button type="button" id="btnGetGeminiKey" class="field-link">Get a key</button>' +
             '</div>' +
             '<div class="input-row">' +
-              '<input id="inpGeminiKey" class="glass-input tb0-mono" type="' + (ui.keyVisible ? 'text' : 'password') + '" value="' + escHtml(ui.apiKeyDraft) + '" placeholder="' + (keyConfigured ? 'Saved in Keystore (enter new key to replace)' : 'AIzaSy... (optional)') + '" aria-label="Google Gemini API Key" autocomplete="off" spellcheck="false" />' +
+              '<input id="inpGeminiKey" class="glass-input tb0-mono" type="' + (ui.keyVisible ? 'text' : 'password') + '" value="' + escHtml(ui.apiKeyDraft) + '" placeholder="' + (keyConfigured ? 'Key saved (optional replace)' : 'AIzaSy... (optional)') + '" aria-label="Google Gemini API Key" autocomplete="off" spellcheck="false" />' +
               '<button type="button" id="btnToggleKeyVis" class="lg-clear-chip glass-input-btn">' + (ui.keyVisible ? 'Hide' : 'Show') + '</button>' +
               '<button type="button" id="btnTestKey" class="lg-clear-chip glass-input-btn">Test</button>' +
             '</div>' +
-            probePill +
+            '<div data-live="setup-probe-wrap">' + renderProbePillHtml() + '</div>' +
           '</div>' +
           '<div class="field-group">' +
             '<div class="field-label-row"><label for="selSetupModel">Gemini Model</label></div>' +
@@ -1545,27 +1898,66 @@
     );
   }
 
+  function bindArticleRetryButton() {
+    const retryBtn = document.getElementById('btnRetryArticle');
+    if (retryBtn && ui.selectedEventId && !retryBtn.dataset.boundRetry) {
+      retryBtn.dataset.boundRetry = '1';
+      retryBtn.addEventListener('click', function () {
+        if (retryBtn.disabled) return;
+        retryBtn.disabled = true;
+        delete articleCache[ui.selectedEventId];
+        fetchEventArticle(ui.selectedEventId);
+      });
+    }
+  }
+
+  async function runArenaReset() {
+    if (ui.sheetActionBusy) return;
+    ui.sheetActionBusy = true;
+    const lbl = document.getElementById('resetSliderLabel');
+    const confirmResetBtn = document.getElementById('btnConfirmResetFallback');
+    if (lbl) {
+      lbl.style.opacity = '1';
+      lbl.textContent = 'Resetting...';
+    }
+    if (confirmResetBtn) confirmResetBtn.disabled = true;
+    stateEpoch++;
+    try {
+      const st = await window.pywebview.api.reset_arena();
+      mergeStateDelta(st);
+      liveStartAttempted = false;
+      maybeActivateLiveTrading(appState);
+      if (ui.activeSheet === 'reset') closeSheet(true);
+      renderCurrentView();
+      showToast('Arena reset to $100,000.00 virtual cash');
+    } catch (err) {
+      showToast('Reset failed: ' + (err && err.message ? err.message : 'error'));
+      if (ui.activeSheet === 'reset') closeSheet(true);
+    } finally {
+      ui.sheetActionBusy = false;
+    }
+  }
+
   function wireActiveSheetHandlers() {
     const host = document.getElementById('tb0SheetHost');
     if (!host) return;
     const backdrop = host.querySelector('[data-close-backdrop]');
     if (backdrop) {
+      let downOnBackdrop = false;
+      backdrop.addEventListener('pointerdown', function (e) {
+        downOnBackdrop = (e.target === backdrop);
+      });
       backdrop.addEventListener('click', function (e) {
-        if (e.target === backdrop) closeSheet();
+        if (downOnBackdrop && e.target === backdrop) closeSheet();
+        downOnBackdrop = false;
       });
     }
     host.querySelectorAll('[data-close-sheet]').forEach(function (btn) {
-      btn.addEventListener('click', closeSheet);
+      btn.addEventListener('click', function () { closeSheet(); });
     });
 
     if (ui.activeSheet === 'article') {
-      const retryBtn = document.getElementById('btnRetryArticle');
-      if (retryBtn && ui.selectedEventId) {
-        retryBtn.addEventListener('click', function () {
-          delete articleCache[ui.selectedEventId];
-          fetchEventArticle(ui.selectedEventId);
-        });
-      }
+      bindArticleRetryButton();
     }
 
     if (ui.activeSheet === 'aiDiag') {
@@ -1586,19 +1978,7 @@
       wireResetSlider();
       const confirmResetBtn = document.getElementById('btnConfirmResetFallback');
       if (confirmResetBtn) {
-        confirmResetBtn.addEventListener('click', async function () {
-          confirmResetBtn.disabled = true;
-          try {
-            const st = await window.pywebview.api.reset_arena();
-            mergeStateDelta(st);
-            closeSheet();
-            renderCurrentView();
-            showToast('Arena reset to $100,000.00 virtual cash');
-          } catch (err) {
-            showToast('Reset failed: ' + (err && err.message ? err.message : 'error'));
-            closeSheet();
-          }
-        });
+        confirmResetBtn.addEventListener('click', runArenaReset);
       }
     }
 
@@ -1606,13 +1986,19 @@
       const delConfirmBtn = document.getElementById('btnConfirmDeleteAllData');
       if (delConfirmBtn) {
         delConfirmBtn.addEventListener('click', async function () {
+          if (ui.sheetActionBusy) return;
+          ui.sheetActionBusy = true;
           delConfirmBtn.disabled = true;
           delConfirmBtn.textContent = 'Deleting...';
+          stateEpoch++;
           try {
             if (window.tb0Android && typeof window.tb0Android.deleteAllLocalData === 'function') {
               await window.tb0Android.deleteAllLocalData();
             } else if (window.pywebview && window.pywebview.api) {
               await window.pywebview.api.delete_all_local_data();
+            }
+            if (window.tb0Android && typeof window.tb0Android.setKeepScreenOn === 'function') {
+              window.tb0Android.setKeepScreenOn(false).catch(function () {});
             }
             try {
               if (window.localStorage) {
@@ -1621,22 +2007,36 @@
                 window.localStorage.removeItem('tb0_keep_screen');
               }
             } catch (_e) {}
+            Object.keys(articleCache).forEach(function (k) { delete articleCache[k]; });
             setupStatus = Object.assign({}, setupStatus || {}, {
+              onboarding_completed: false,
               gemini_key_configured: false,
+              gemini_model: DEFAULT_MODEL,
               ai_online: false,
               preload_intel_articles: false,
             });
             ui.apiKeyDraft = '';
+            ui.keyVisible = false;
+            ui.setupProbeMsg = '';
+            ui.setupProbeOk = null;
+            ui.pendingUpdate = null;
+            ui.updateStatusText = '';
             ui.masked = false;
             ui.keepScreen = false;
+            liveStartAttempted = false;
             applyAmbient('ocean');
-            applyMaskState(false);
-            closeSheet();
+            writeStorage('tb0_ambient', 'ocean');
+            applyMaskState(false, true);
+            setSwitchUi('togKeepScreen', false);
+            if (ui.activeSheet === 'deleteData') closeSheet(true);
             showToast('All local data deleted');
             pollState(true);
           } catch (err) {
+            delConfirmBtn.disabled = false;
+            delConfirmBtn.textContent = 'Delete All Local Data';
             showToast('Delete failed: ' + (err && err.message ? err.message : 'error'));
-            closeSheet();
+          } finally {
+            ui.sheetActionBusy = false;
           }
         });
       }
@@ -1644,17 +2044,27 @@
 
     if (ui.activeSheet === 'legal') {
       const loadLegalDoc = async function (filename) {
+        const myReq = ++legalReqSeq;
         const viewer = document.getElementById('legalDocViewer');
-        if (viewer) viewer.textContent = 'Loading ' + filename + '...';
+        if (viewer) {
+          viewer.textContent = 'Loading ' + filename + '...';
+          viewer.scrollTop = 0;
+        }
         document.querySelectorAll('.legal-tab-chip').forEach(function (chip) {
           chip.classList.toggle('is-active', chip.dataset.legalFile === filename);
         });
         try {
           const resp = await fetch('legal/' + filename);
+          if (myReq !== legalReqSeq || ui.activeSheet !== 'legal') return;
           if (!resp.ok) throw new Error('HTTP ' + resp.status);
           const text = await resp.text();
-          if (viewer) viewer.textContent = text;
+          if (myReq !== legalReqSeq || ui.activeSheet !== 'legal') return;
+          if (viewer) {
+            viewer.textContent = text;
+            viewer.scrollTop = 0;
+          }
         } catch (err) {
+          if (myReq !== legalReqSeq || ui.activeSheet !== 'legal') return;
           if (viewer) viewer.textContent = 'Could not load ' + filename + '. View at https://github.com/will095614/TradeBot0';
         }
       };
@@ -1665,9 +2075,14 @@
       });
       const issuesBtn = document.getElementById('btnLegalIssues');
       if (issuesBtn) {
-        issuesBtn.addEventListener('click', function () {
+        issuesBtn.addEventListener('click', async function () {
           if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.open_external_url('https://github.com/will095614/TradeBot0/issues').catch(function () {});
+            try {
+              const res = await window.pywebview.api.open_external_url('https://github.com/will095614/TradeBot0/issues');
+              if (res && res.status === 'error') showToast(res.message || 'Unable to open browser');
+            } catch (_err) {
+              showToast('No browser available');
+            }
           }
         });
       }
@@ -1678,70 +2093,105 @@
       const shutBtn = document.getElementById('btnConfirmShutdown');
       if (shutBtn) {
         shutBtn.addEventListener('click', async function () {
+          if (ui.sheetActionBusy) return;
+          ui.sheetActionBusy = true;
           shutBtn.disabled = true;
           shutBtn.textContent = 'Saving...';
           try {
             await window.pywebview.api.shutdown(true);
-          } catch (_err) {}
-          closeSheet();
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            if (ui.activeSheet === 'shutdown') closeSheet(true);
+          } catch (err) {
+            shutBtn.disabled = false;
+            shutBtn.textContent = 'Save & Exit';
+            showToast('Save & exit failed: ' + (err && err.message ? err.message : 'error'));
+          } finally {
+            ui.sheetActionBusy = false;
+          }
         });
       }
     }
   }
 
+  function updateProbePillInPlace() {
+    const wrap = document.querySelector('[data-live="setup-probe-wrap"]');
+    if (wrap) wrap.innerHTML = renderProbePillHtml();
+  }
+
   function wireAiSetupSheet() {
     const inp = document.getElementById('inpGeminiKey');
+    const sel = document.getElementById('selSetupModel');
+    const toggleVis = document.getElementById('btnToggleKeyVis');
+    const getKeyBtn = document.getElementById('btnGetGeminiKey');
+    const testBtn = document.getElementById('btnTestKey');
+    const preloadBtn = document.getElementById('togSetupPreload');
+    const saveBtn = document.getElementById('btnSaveSetup');
+    const skipBtn = document.getElementById('btnSkipSetup');
+
     if (inp) {
       inp.addEventListener('input', function () {
         ui.apiKeyDraft = inp.value;
       });
     }
-    const toggleVis = document.getElementById('btnToggleKeyVis');
-    if (toggleVis) {
+    if (sel) {
+      sel.addEventListener('change', function () {
+        ui.setupModelDraft = sel.value;
+      });
+    }
+    if (toggleVis && inp) {
       toggleVis.addEventListener('click', function () {
         ui.keyVisible = !ui.keyVisible;
-        renderActiveSheetBody();
+        inp.type = ui.keyVisible ? 'text' : 'password';
+        toggleVis.textContent = ui.keyVisible ? 'Hide' : 'Show';
       });
     }
-    const getKeyBtn = document.getElementById('btnGetGeminiKey');
     if (getKeyBtn) {
-      getKeyBtn.addEventListener('click', function () {
-        window.pywebview.api.open_external_url('https://aistudio.google.com/apikey').catch(function () {});
+      getKeyBtn.addEventListener('click', async function () {
+        try {
+          const res = await window.pywebview.api.open_external_url('https://aistudio.google.com/apikey');
+          if (res && res.status === 'error') showToast(res.message || 'Unable to open browser');
+        } catch (_err) {
+          showToast('No browser available');
+        }
       });
     }
-    const testBtn = document.getElementById('btnTestKey');
     if (testBtn) {
       testBtn.addEventListener('click', async function () {
+        if (testBtn.disabled || ui.saveBusy) return;
         const keyVal = inp ? inp.value.trim() : ui.apiKeyDraft.trim();
+        const modelVal = sel ? sel.value : ui.setupModelDraft;
         testBtn.disabled = true;
         testBtn.textContent = '...';
         try {
-          const res = await window.pywebview.api.test_api_key('gemini', keyVal);
+          const res = await window.pywebview.api.test_api_key('gemini', keyVal, modelVal);
           ui.setupProbeOk = Boolean(res && res.ok);
           ui.setupProbeMsg = (res && res.message) ? res.message : (ui.setupProbeOk ? 'Connected' : 'Verification failed');
         } catch (err) {
           ui.setupProbeOk = false;
           ui.setupProbeMsg = err && err.message ? err.message : 'Test failed';
+        } finally {
+          if (ui.activeSheet === 'aiSetup') {
+            testBtn.disabled = false;
+            testBtn.textContent = 'Test';
+            updateProbePillInPlace();
+          }
         }
-        renderActiveSheetBody();
       });
     }
-    const preloadBtn = document.getElementById('togSetupPreload');
     if (preloadBtn) {
       preloadBtn.addEventListener('click', function () {
-        const next = !preloadBtn.classList.contains('on');
-        if (!setupStatus) setupStatus = {};
-        setupStatus.preload_intel_articles = next;
-        setSwitchUi('togSetupPreload', next);
+        ui.setupPreloadDraft = !ui.setupPreloadDraft;
+        setSwitchUi('togSetupPreload', ui.setupPreloadDraft);
       });
     }
-    const saveBtn = document.getElementById('btnSaveSetup');
     if (saveBtn) {
       saveBtn.addEventListener('click', function () {
         submitSetupSave(false);
       });
     }
-    const skipBtn = document.getElementById('btnSkipSetup');
     if (skipBtn) {
       skipBtn.addEventListener('click', function () {
         submitSetupSave(true);
@@ -1752,62 +2202,96 @@
   async function submitSetupSave(skipKey) {
     if (ui.saveBusy) return;
     ui.saveBusy = true;
+    ui.sheetActionBusy = true;
     const inp = document.getElementById('inpGeminiKey');
     const sel = document.getElementById('selSetupModel');
     const preloadBtn = document.getElementById('togSetupPreload');
+    const saveBtn = document.getElementById('btnSaveSetup');
+    const skipBtn = document.getElementById('btnSkipSetup');
+    const testBtn = document.getElementById('btnTestKey');
     const keyVal = skipKey ? '' : (inp ? inp.value.trim() : ui.apiKeyDraft.trim());
-    const modelVal = sel ? sel.value : DEFAULT_MODEL;
-    const preloadVal = preloadBtn ? Boolean(preloadBtn.classList.contains('on')) : false;
+    const modelVal = sel ? sel.value : (ui.setupModelDraft || DEFAULT_MODEL);
+    const preloadVal = preloadBtn ? Boolean(preloadBtn.classList.contains('on')) : Boolean(ui.setupPreloadDraft);
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+    }
+    if (skipBtn) skipBtn.disabled = true;
+    if (testBtn) testBtn.disabled = true;
 
     const statusLine = document.getElementById('setupSaveStatus');
     if (statusLine) {
       statusLine.classList.remove('hidden');
-      statusLine.textContent = 'Saving configuration...';
+      statusLine.textContent = skipKey ? 'Entering Pure Math standby...' : 'Saving configuration...';
     }
     if (saveStatusTimer) clearInterval(saveStatusTimer);
     saveStatusTimer = setInterval(async function () {
       try {
         const st = await window.pywebview.api.get_save_launch_status();
-        if (st && st.message && statusLine) statusLine.textContent = st.message;
+        const curLine = document.getElementById('setupSaveStatus');
+        if (st && st.message && curLine) curLine.textContent = st.message;
       } catch (_err) {}
     }, 350);
 
     try {
-      const res = await window.pywebview.api.save_and_launch({
-        gemini: keyVal,
-        model: modelVal,
-        preload_articles: preloadVal,
-      });
+      const res = skipKey
+        ? await window.pywebview.api.continue_without_key(modelVal, preloadVal)
+        : await window.pywebview.api.save_and_launch({
+          gemini: keyVal,
+          model: modelVal,
+          preload_articles: preloadVal,
+        });
       if (res && res.ok) {
         ui.onboardingMandatory = false;
         ui.apiKeyDraft = '';
+        ui.keyVisible = false;
         ui.setupProbeMsg = '';
+        ui.setupProbeOk = null;
         setupStatus = Object.assign({}, setupStatus || {}, {
           onboarding_completed: true,
           gemini_key_configured: Boolean(res.gemini_key_configured),
           gemini_model: res.gemini_model || modelVal,
-          preload_intel_articles: preloadVal,
+          preload_intel_articles: Boolean(res.preload_intel_articles),
           ai_online: Boolean(res.ai_online),
         });
+        if (appState && appState.ui_prefs) {
+          appState.ui_prefs.gemini_model = setupStatus.gemini_model;
+          appState.ui_prefs.preload_intel_articles = setupStatus.preload_intel_articles;
+        }
+        stateEpoch++;
+        liveStartAttempted = false;
         try {
-          await window.pywebview.api.start_live_trading();
+          const st = await window.pywebview.api.start_live_trading();
+          if (st && st.status !== 'blocked') mergeStateDelta(st);
         } catch (_err) {}
-        closeSheet();
+        if (ui.activeSheet === 'aiSetup') closeSheet(true);
         showToast(res.message || 'Setup saved.');
         pollState(true);
       } else {
         ui.setupProbeOk = false;
         ui.setupProbeMsg = (res && res.message) ? res.message : 'Save failed';
-        renderActiveSheetBody();
+        if (ui.activeSheet === 'aiSetup') updateProbePillInPlace();
       }
     } catch (err) {
       ui.setupProbeOk = false;
       ui.setupProbeMsg = err && err.message ? err.message : 'Save failed';
-      renderActiveSheetBody();
+      if (ui.activeSheet === 'aiSetup') updateProbePillInPlace();
     } finally {
       ui.saveBusy = false;
+      ui.sheetActionBusy = false;
       clearInterval(saveStatusTimer);
       saveStatusTimer = null;
+      if (ui.activeSheet === 'aiSetup') {
+        const sb = document.getElementById('btnSaveSetup');
+        const sk = document.getElementById('btnSkipSetup');
+        const tb = document.getElementById('btnTestKey');
+        const sl = document.getElementById('setupSaveStatus');
+        if (sb) { sb.disabled = false; sb.textContent = 'Save & Launch'; }
+        if (sk) sk.disabled = false;
+        if (tb) tb.disabled = false;
+        if (sl) sl.classList.add('hidden');
+      }
     }
   }
 
@@ -1819,64 +2303,91 @@
     if (!track || !thumb) return;
 
     let active = false;
+    let activePointerId = null;
     let startX = 0;
-    let maxDx = 1;
+    let maxDx = 0;
     let dx = 0;
 
-    track.addEventListener('pointerdown', function (e) {
-      active = true;
-      startX = e.clientX;
-      maxDx = Math.max(1, track.clientWidth - thumb.clientWidth - 12);
-      dx = 0;
-      thumb.style.transition = 'none';
-      if (track.setPointerCapture) track.setPointerCapture(e.pointerId);
-    });
-    track.addEventListener('pointermove', function (e) {
-      if (!active) return;
-      dx = Math.max(0, Math.min(maxDx, e.clientX - startX));
-      const pct = dx / maxDx;
-      thumb.style.transform = 'translateX(' + dx.toFixed(1) + 'px)';
-      if (fill) fill.style.width = Math.min(100, pct * 100).toFixed(1) + '%';
-      if (lbl) lbl.style.opacity = String(Math.max(0.15, 1 - pct * 1.15));
-    });
-    const finish = async function () {
-      if (!active) return;
-      active = false;
-      if (dx / maxDx >= 0.82) {
-        if (lbl) lbl.textContent = 'Resetting...';
-        try {
-          const st = await window.pywebview.api.reset_arena();
-          mergeStateDelta(st);
-          closeSheet();
-          renderCurrentView();
-          showToast('Arena reset to $100,000.00');
-        } catch (err) {
-          showToast('Reset failed: ' + (err && err.message ? err.message : 'error'));
-          closeSheet();
-        }
-        return;
-      }
-      thumb.style.transition = 'transform 0.24s var(--ease-out)';
+    const resetVisual = function () {
+      track.classList.remove('is-dragging');
       thumb.style.transform = 'translateX(0px)';
       if (fill) fill.style.width = '0%';
       if (lbl) lbl.style.opacity = '1';
+      track.setAttribute('aria-valuenow', '0');
     };
-    track.addEventListener('pointerup', finish);
-    track.addEventListener('pointercancel', finish);
+
+    track.addEventListener('pointerdown', function (e) {
+      if (ui.sheetActionBusy || active) return;
+      const trackW = track.clientWidth;
+      const thumbW = thumb.clientWidth;
+      maxDx = trackW - thumbW - 12;
+      if (maxDx < 40) return;
+      active = true;
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      dx = 0;
+      track.classList.add('is-dragging');
+      try { if (track.setPointerCapture) track.setPointerCapture(e.pointerId); } catch (_err) {}
+    });
+    track.addEventListener('pointermove', function (e) {
+      if (!active || e.pointerId !== activePointerId || maxDx < 40) return;
+      dx = Math.max(0, Math.min(maxDx, e.clientX - startX));
+      const pct = dx / maxDx;
+      const fillPx = Math.min(track.clientWidth, dx + thumb.clientWidth + 6);
+      thumb.style.transform = 'translateX(' + dx.toFixed(1) + 'px)';
+      if (fill) fill.style.width = fillPx.toFixed(1) + 'px';
+      if (lbl) lbl.style.opacity = String(Math.max(0.15, 1 - pct * 1.15));
+      track.setAttribute('aria-valuenow', String(Math.round(pct * 100)));
+    });
+    track.addEventListener('pointerup', function (e) {
+      if (!active || e.pointerId !== activePointerId) return;
+      active = false;
+      activePointerId = null;
+      if (maxDx >= 40 && dx / maxDx >= 0.82) {
+        track.classList.remove('is-dragging');
+        track.setAttribute('aria-valuenow', '100');
+        runArenaReset();
+        return;
+      }
+      resetVisual();
+    });
+    track.addEventListener('pointercancel', function (e) {
+      if (!active || e.pointerId !== activePointerId) return;
+      active = false;
+      activePointerId = null;
+      resetVisual();
+    });
+    track.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        runArenaReset();
+      }
+    });
   }
 
   /* ------------------------------------------------------------------------
      Interactive Actions
      ------------------------------------------------------------------------ */
   async function fetchEventArticle(eventId) {
+    const events = (appState && appState.intel_hub && appState.intel_hub.events) || [];
     ui.selectedEventId = eventId;
+    ui.selectedEventObj = events.find(function (e) { return e.id === eventId; }) || null;
+    if (articleCache[eventId] && articleCache[eventId].ok === false) {
+      delete articleCache[eventId];
+    }
     openSheet('article');
     if (articleCache[eventId] && articleCache[eventId].ok) return;
 
+    const mySeq = ++articleReqSeq;
+    let progInFlight = false;
     if (articleProgressTimer) clearInterval(articleProgressTimer);
     articleProgressTimer = setInterval(async function () {
+      if (progInFlight || mySeq !== articleReqSeq) return;
+      if (ui.activeSheet !== 'article' || ui.selectedEventId !== eventId) return;
+      progInFlight = true;
       try {
         const prog = await window.pywebview.api.get_event_article_progress(eventId);
+        if (mySeq !== articleReqSeq) return;
         if (prog && prog.ok && appState && appState.intel_hub && Array.isArray(appState.intel_hub.events)) {
           const item = appState.intel_hub.events.find(function (x) { return x.id === eventId; });
           if (item) {
@@ -1884,10 +2395,16 @@
             item.article_stage = prog.stage;
           }
           if (ui.activeSheet === 'article' && ui.selectedEventId === eventId) {
-            renderActiveSheetBody();
+            const stEl = document.querySelector('#tb0SheetHost [data-live="art-stage"]');
+            const flEl = document.querySelector('#tb0SheetHost [data-live="art-fill"]');
+            if (stEl) stEl.textContent = prog.stage || 'Generating English intelligence brief...';
+            if (flEl) flEl.style.width = Math.max(10, finiteNum(prog.progress, 15)) + '%';
           }
         }
-      } catch (_err) {}
+      } catch (_err) {
+      } finally {
+        progInFlight = false;
+      }
     }, 600);
 
     try {
@@ -1896,27 +2413,44 @@
     } catch (err) {
       articleCache[eventId] = { ok: false, reason: err && err.message ? err.message : 'Article request failed' };
     } finally {
-      clearInterval(articleProgressTimer);
-      articleProgressTimer = null;
-      if (ui.activeSheet === 'article' && ui.selectedEventId === eventId) {
-        renderActiveSheetBody();
+      if (mySeq === articleReqSeq) {
+        clearInterval(articleProgressTimer);
+        articleProgressTimer = null;
+      }
+      if (mySeq === articleReqSeq && ui.activeSheet === 'article' && ui.selectedEventId === eventId) {
+        const bodyWrap = document.querySelector('#tb0SheetHost [data-live="art-body"]');
+        const evt = ui.selectedEventObj || ((appState && appState.intel_hub && appState.intel_hub.events) || []).find(function (x) { return x.id === eventId; });
+        if (bodyWrap && evt) {
+          bodyWrap.innerHTML = renderArticleInnerBodyHtml(evt);
+          bindArticleRetryButton();
+        }
       }
     }
   }
 
   async function triggerIntelRefreshAction() {
+    if (busy.intelRefresh) return;
+    busy.intelRefresh = true;
     const btn = document.getElementById('btnIntelRefresh');
     if (btn) {
+      clearTimeout(refreshSpinTimer);
+      btn.classList.remove('is-spinning');
+      void btn.offsetWidth;
       btn.classList.add('is-spinning');
-      setTimeout(function () { btn.classList.remove('is-spinning'); }, 620);
+      refreshSpinTimer = setTimeout(function () {
+        btn.classList.remove('is-spinning');
+      }, 600);
     }
     showToast('Refreshing live intelligence...');
+    stateEpoch++;
     try {
       const st = await window.pywebview.api.refresh_intel_digest();
       mergeStateDelta(st);
       renderCurrentView();
     } catch (err) {
       showToast('Refresh failed: ' + (err && err.message ? err.message : 'error'));
+    } finally {
+      busy.intelRefresh = false;
     }
   }
 
@@ -1949,6 +2483,7 @@
   function wireDomEvents() {
     applyAmbient(ui.ambient);
     applyMaskState(ui.masked);
+    setSwitchUi('togKeepScreen', ui.keepScreen);
     syncSegGroup('#segTf', 'data-tf', ui.tf, '#segTfThumb', ['1m', '5m', '15m']);
     syncSegGroup('#segBars', 'data-bars', String(ui.bars), '#segBarsThumb', ['30', '60', '120']);
     setupChartScrubbing();
@@ -1962,12 +2497,19 @@
     const liveBtn = document.getElementById('btnLivePill');
     const togLive = document.getElementById('togLiveFeed');
     const handleTogglePause = async function () {
+      if (busy.pause) return;
+      busy.pause = true;
+      stateEpoch++;
       try {
         const st = await window.pywebview.api.toggle_pause();
         mergeStateDelta(st);
         renderCurrentView();
         showToast(st.paused ? 'Live feed paused' : 'Live feed resumed');
-      } catch (_err) {}
+      } catch (err) {
+        showToast('Toggle failed: ' + (err && err.message ? err.message : 'error'));
+      } finally {
+        busy.pause = false;
+      }
     };
     if (liveBtn) liveBtn.addEventListener('click', handleTogglePause);
     if (togLive) togLive.addEventListener('click', handleTogglePause);
@@ -1976,6 +2518,7 @@
       btn.addEventListener('click', function () {
         ui.tf = btn.dataset.tf;
         ui.scrubIdx = null;
+        ui.scrubTs = null;
         syncSegGroup('#segTf', 'data-tf', ui.tf, '#segTfThumb', ['1m', '5m', '15m']);
         drawPriceChart();
       });
@@ -1985,6 +2528,7 @@
       btn.addEventListener('click', function () {
         ui.bars = Number(btn.dataset.bars) || 60;
         ui.scrubIdx = null;
+        ui.scrubTs = null;
         syncSegGroup('#segBars', 'data-bars', String(ui.bars), '#segBarsThumb', ['30', '60', '120']);
         drawPriceChart();
       });
@@ -1998,7 +2542,9 @@
     const evolveBtn = document.getElementById('btnEvolveNow');
     if (evolveBtn) {
       evolveBtn.addEventListener('click', async function () {
+        if (ui.evolveBusy || (appState && appState.evolution_running)) return;
         ui.evolveBusy = true;
+        stateEpoch++;
         renderBots(appState || {});
         showToast('Running genetic evolution...');
         try {
@@ -2015,8 +2561,16 @@
 
     document.querySelectorAll('#botsSeg .seg-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        ui.botsSub = btn.dataset.botssub;
+        const nextSub = btn.dataset.botssub;
+        if (nextSub === ui.botsSub) return;
+        ui.botsSub = nextSub;
         renderBots(appState || {});
+        const viewEl = document.getElementById(nextSub === 'strategies' ? 'botsStrategiesView' : 'botsActivityView');
+        if (viewEl) {
+          viewEl.classList.remove('bots-sub-enter');
+          void viewEl.offsetWidth;
+          viewEl.classList.add('bots-sub-enter');
+        }
       });
     });
 
@@ -2025,6 +2579,7 @@
     const handleMask = function () {
       applyMaskState(!ui.masked);
       if (ui.tab === 'bots' && appState) renderBots(appState);
+      if (ui.activeSheet === 'bot') updateOpenSheetLive();
     };
     if (btnMask) btnMask.addEventListener('click', handleMask);
     if (togMask) togMask.addEventListener('click', handleMask);
@@ -2063,23 +2618,38 @@
     const togAutoEvolve = document.getElementById('togAutoEvolve');
     if (togAutoEvolve) {
       togAutoEvolve.addEventListener('click', async function () {
+        if (busy.autoEvolve) return;
+        busy.autoEvolve = true;
+        stateEpoch++;
         try {
           const st = await window.pywebview.api.toggle_auto_evolve();
           mergeStateDelta(st);
           renderCurrentView();
-        } catch (_err) {}
+        } catch (err) {
+          showToast('Toggle failed: ' + (err && err.message ? err.message : 'error'));
+        } finally {
+          busy.autoEvolve = false;
+        }
       });
     }
 
     const selInt = document.getElementById('selEvolveInterval');
     if (selInt) {
       selInt.addEventListener('change', async function () {
+        if (busy.evolveInterval) return;
+        busy.evolveInterval = true;
+        stateEpoch++;
         try {
           const st = await window.pywebview.api.set_evolve_interval(Number(selInt.value));
           mergeStateDelta(st);
           renderCurrentView();
           showToast('Auto-evolve interval updated');
-        } catch (_err) {}
+        } catch (err) {
+          showToast('Interval update failed: ' + (err && err.message ? err.message : 'error'));
+          renderCurrentView();
+        } finally {
+          busy.evolveInterval = false;
+        }
       });
     }
 
@@ -2089,11 +2659,21 @@
     const btnAiSetup = document.getElementById('btnOpenAiSetup');
     if (btnAiSetup) {
       btnAiSetup.addEventListener('click', async function () {
+        if (busy.aiSetupOpen) return;
+        busy.aiSetupOpen = true;
         try {
           setupStatus = await window.pywebview.api.get_setup_status();
-        } catch (_err) {}
+        } catch (_err) {
+        } finally {
+          busy.aiSetupOpen = false;
+        }
         ui.onboardingMandatory = false;
+        ui.apiKeyDraft = '';
+        ui.keyVisible = false;
         ui.setupProbeMsg = '';
+        ui.setupProbeOk = null;
+        ui.setupModelDraft = (setupStatus && setupStatus.gemini_model) || DEFAULT_MODEL;
+        ui.setupPreloadDraft = setupStatus ? Boolean(setupStatus.preload_intel_articles) : false;
         openSheet('aiSetup');
       });
     }
@@ -2101,15 +2681,30 @@
     const togPreload = document.getElementById('togPreload');
     if (togPreload) {
       togPreload.addEventListener('click', async function () {
+        if (busy.preload) return;
+        busy.preload = true;
         const next = !togPreload.classList.contains('on');
+        stateEpoch++;
         try {
           const res = await window.pywebview.api.update_ai_preferences(null, next);
           if (res && res.ok) {
-            setSwitchUi('togPreload', res.preload_intel_articles);
-            if (setupStatus) setupStatus.preload_intel_articles = res.preload_intel_articles;
-            showToast(next ? 'Background preload enabled' : 'Background preload disabled');
+            const applied = Boolean(res.preload_intel_articles);
+            setSwitchUi('togPreload', applied);
+            if (!setupStatus) setupStatus = {};
+            setupStatus.preload_intel_articles = applied;
+            if (appState) {
+              if (!appState.ui_prefs) appState.ui_prefs = {};
+              appState.ui_prefs.preload_intel_articles = applied;
+            }
+            showToast(applied ? 'Background preload enabled' : 'Background preload disabled');
+          } else {
+            showToast((res && res.error) || 'Failed to update preference');
           }
-        } catch (_err) {}
+        } catch (err) {
+          showToast('Preference update failed');
+        } finally {
+          busy.preload = false;
+        }
       });
     }
 
@@ -2132,12 +2727,22 @@
     });
 
     const handleExport = async function (fmt) {
+      if (busy.exportJournal) return;
+      busy.exportJournal = true;
+      const btnCsvEl = document.getElementById('btnExportCsv');
+      const btnJsonEl = document.getElementById('btnExportJson');
+      if (btnCsvEl) btnCsvEl.disabled = true;
+      if (btnJsonEl) btnJsonEl.disabled = true;
       try {
         const res = await window.pywebview.api.export_trade_journal(fmt);
         if (res && res.ok) showToast('Exported ' + finiteNum(res.count, 0) + ' trades (' + fmt.toUpperCase() + ')');
         else showToast((res && res.error) || 'Export cancelled');
       } catch (err) {
         showToast('Export failed: ' + (err && err.message ? err.message : 'error'));
+      } finally {
+        busy.exportJournal = false;
+        if (btnCsvEl) btnCsvEl.disabled = false;
+        if (btnJsonEl) btnJsonEl.disabled = false;
       }
     };
     const btnCsv = document.getElementById('btnExportCsv');
@@ -2148,12 +2753,16 @@
     const btnLogs = document.getElementById('btnExportLogs');
     if (btnLogs) {
       btnLogs.addEventListener('click', async function () {
+        if (busy.exportLogs) return;
         if (!window.tb0Android || typeof window.tb0Android.exportDebugLogs !== 'function') return;
+        busy.exportLogs = true;
         try {
           const res = await window.tb0Android.exportDebugLogs();
           showToast(res && res.ok ? 'Debug logs exported' : ((res && res.error) || 'Log export cancelled'));
         } catch (err) {
           showToast('Log export error: ' + (err && err.message ? err.message : 'error'));
+        } finally {
+          busy.exportLogs = false;
         }
       });
     }
@@ -2161,22 +2770,29 @@
     const btnUpdates = document.getElementById('btnCheckUpdates');
     if (btnUpdates) {
       btnUpdates.addEventListener('click', async function () {
-        const updSub = document.getElementById('setUpdateSub');
-        if (updSub) updSub.textContent = 'Checking for updates...';
+        if (busy.checkUpdates) return;
+        busy.checkUpdates = true;
+        ui.updateStatusText = 'Checking for updates...';
+        renderSettings(appState || {});
         try {
           const res = await window.pywebview.api.check_for_updates();
           if (res && res.status === 'update_available' && res.download_url) {
             ui.pendingUpdate = res;
-            if (updSub) updSub.textContent = 'Available: ' + res.latest_version;
+            ui.updateStatusText = 'Available: ' + res.latest_version;
           } else if (res && res.status === 'up_to_date') {
             ui.pendingUpdate = null;
-            if (updSub) updSub.textContent = 'Up to date (' + (res.current_version || ui.appVersion) + ')';
+            ui.updateStatusText = 'Up to date (' + (res.current_version || ui.appVersion) + ')';
           } else {
-            if (updSub) updSub.textContent = 'Status: ' + (res && res.status ? res.status : 'unavailable');
+            ui.pendingUpdate = null;
+            ui.updateStatusText = 'Status: ' + (res && res.status ? res.status : 'unavailable');
           }
           renderSettings(appState || {});
-        } catch (err) {
-          if (updSub) updSub.textContent = 'Update check failed';
+        } catch (_err) {
+          ui.pendingUpdate = null;
+          ui.updateStatusText = 'Update check failed';
+          renderSettings(appState || {});
+        } finally {
+          busy.checkUpdates = false;
         }
       });
     }
@@ -2184,7 +2800,9 @@
     const btnInstallUpd = document.getElementById('btnInstallUpdate');
     if (btnInstallUpd) {
       btnInstallUpd.addEventListener('click', async function () {
-        if (!ui.pendingUpdate || !ui.pendingUpdate.download_url) return;
+        if (busy.installUpdate || !ui.pendingUpdate || !ui.pendingUpdate.download_url) return;
+        busy.installUpdate = true;
+        btnInstallUpd.disabled = true;
         showToast('Downloading & verifying APK...');
         try {
           const res = await window.tb0Android.downloadAndInstallUpdate(
@@ -2194,6 +2812,9 @@
           showToast((res && res.message) || 'Installer launched');
         } catch (err) {
           showToast('Update failed: ' + (err && err.message ? err.message : 'error'));
+        } finally {
+          busy.installUpdate = false;
+          btnInstallUpd.disabled = false;
         }
       });
     }
@@ -2204,6 +2825,9 @@
     const btnRemoveKey = document.getElementById('btnRemoveApiKey');
     if (btnRemoveKey) {
       btnRemoveKey.addEventListener('click', async function () {
+        if (busy.removeKey) return;
+        busy.removeKey = true;
+        stateEpoch++;
         try {
           if (window.tb0Android && typeof window.tb0Android.removeApiKey === 'function') {
             await window.tb0Android.removeApiKey();
@@ -2213,10 +2837,14 @@
           setupStatus = Object.assign({}, setupStatus || {}, { gemini_key_configured: false, ai_online: false });
           ui.apiKeyDraft = '';
           ui.setupProbeMsg = '';
+          ui.setupProbeOk = null;
           renderSettings(appState || {});
           showToast('Stored Gemini API key removed');
+          pollState(true);
         } catch (err) {
           showToast('Failed to remove key: ' + (err && err.message ? err.message : 'error'));
+        } finally {
+          busy.removeKey = false;
         }
       });
     }
@@ -2254,14 +2882,14 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) pollState(true);
     });
-    window.addEventListener('resize', function () {
-      if (ui.tab === 'market') drawPriceChart();
-    });
+    window.addEventListener('resize', scheduleChartDraw);
+    window.addEventListener('tb0insets', scheduleChartDraw);
   }
 
   /* Android Hardware/Gesture Back Handler */
   window.tb0HandleAndroidBack = function () {
     if (ui.activeSheet) {
+      if (ui.onboardingMandatory || ui.sheetActionBusy) return 'handled';
       closeSheet();
       return 'handled';
     }
@@ -2277,7 +2905,7 @@
     wireDomEvents();
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () {
-        if (ui.tab === 'market') drawPriceChart();
+        scheduleChartDraw();
       });
     }
     if (window.pywebview && window.pywebview.api) {

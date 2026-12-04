@@ -1,14 +1,29 @@
-/* TradeBot0 for Android V1.0.0 — Async WebMessage Bridge Shim
- * Loaded before app.js; exposes window.pywebview.api (22 methods) and window.tb0Android.
+/* TradeBot0 for Android — Async WebMessage Bridge Shim
+ * Loaded before mobile_app.js; exposes window.pywebview.api and window.tb0Android.
  */
 (function () {
   'use strict';
 
   window.__TB0_ANDROID__ = true;
-  window.__TB0_MOBILE_CANDLE_LIMIT = 30;
 
   let nextCallId = 1;
   const pending = new Map();
+  const LONG_TIMEOUT_METHODS = new Set([
+    'get_event_article',
+    'save_and_launch',
+    'continue_without_key',
+    'test_api_key',
+    'reset_arena',
+    'delete_all_local_data',
+    'check_for_updates',
+    'export_trade_journal',
+    'exportDebugLogs',
+    'downloadAndInstallUpdate',
+    'shutdown',
+  ]);
+  const STANDARD_TIMEOUT_MS = 15000;
+  const LONG_TIMEOUT_MS = 95000;
+  const RESERVED_PROXY_PROPS = new Set(['then', 'catch', 'finally', 'toJSON', 'constructor', 'valueOf']);
 
   function attachReceiver() {
     if (window.tb0Native && !window.tb0Native._tb0Bound) {
@@ -24,6 +39,7 @@
         const entry = pending.get(msg.id);
         if (!entry) return;
         pending.delete(msg.id);
+        clearTimeout(entry.timer);
         if (msg.ok) {
           entry.resolve(msg.data);
         } else {
@@ -36,25 +52,52 @@
   function invokeNative(kind, method, args) {
     attachReceiver();
     return new Promise(function (resolve, reject) {
-      if (!window.tb0Native || typeof window.tb0Native.postMessage !== 'function') {
-        reject(new Error('Android WebMessage bridge unavailable'));
+      const dispatch = function () {
+        if (!window.tb0Native || typeof window.tb0Native.postMessage !== 'function') {
+          reject(new Error('Android WebMessage bridge unavailable'));
+          return;
+        }
+        const id = nextCallId++;
+        const timeoutMs = LONG_TIMEOUT_METHODS.has(method) ? LONG_TIMEOUT_MS : STANDARD_TIMEOUT_MS;
+        const timer = setTimeout(function () {
+          const entry = pending.get(id);
+          if (!entry) return;
+          pending.delete(id);
+          entry.reject(new Error('Native bridge call timed out: ' + method));
+        }, timeoutMs);
+        pending.set(id, { resolve: resolve, reject: reject, timer: timer });
+        try {
+          window.tb0Native.postMessage(
+            JSON.stringify({
+              id: id,
+              kind: kind,
+              method: method,
+              args: Array.isArray(args) ? args : [],
+            })
+          );
+        } catch (err) {
+          pending.delete(id);
+          clearTimeout(timer);
+          reject(err);
+        }
+      };
+
+      if (window.tb0Native && typeof window.tb0Native.postMessage === 'function') {
+        dispatch();
         return;
       }
-      const id = nextCallId++;
-      pending.set(id, { resolve: resolve, reject: reject });
-      try {
-        window.tb0Native.postMessage(
-          JSON.stringify({
-            id: id,
-            kind: kind,
-            method: method,
-            args: Array.isArray(args) ? args : [],
-          })
-        );
-      } catch (err) {
-        pending.delete(id);
-        reject(err);
-      }
+
+      const started = Date.now();
+      const pollWait = setInterval(function () {
+        attachReceiver();
+        if (window.tb0Native && typeof window.tb0Native.postMessage === 'function') {
+          clearInterval(pollWait);
+          dispatch();
+        } else if (Date.now() - started >= 3000) {
+          clearInterval(pollWait);
+          reject(new Error('Android WebMessage bridge unavailable'));
+        }
+      }, 50);
     });
   }
 
@@ -62,7 +105,7 @@
     {},
     {
       get: function (_target, prop) {
-        if (typeof prop !== 'string') return undefined;
+        if (typeof prop !== 'string' || RESERVED_PROXY_PROPS.has(prop)) return undefined;
         return function () {
           const args = Array.prototype.slice.call(arguments);
           return invokeNative('bridge', prop, args);

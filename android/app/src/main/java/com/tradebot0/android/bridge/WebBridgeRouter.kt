@@ -7,6 +7,7 @@ import com.tradebot0.android.BuildConfig
 import com.tradebot0.android.MainActivity
 import com.tradebot0.android.platform.UpdateInstaller
 import com.tradebot0.android.web.AssetWebViewClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,7 +33,7 @@ class WebBridgeRouter(
                 return@addWebMessageListener
             }
             val raw = message.data ?: return@addWebMessageListener
-            scope.launch {
+            scope.launch(Dispatchers.Default) {
                 val req = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
                 val id = req.opt("id")
                 val kind = req.optString("kind", "bridge")
@@ -47,13 +48,16 @@ class WebBridgeRouter(
                         else -> throw IllegalArgumentException("Unsupported bridge kind: $kind")
                     }
                     reply.put("ok", true).put("data", result ?: JSONObject.NULL)
-                } catch (exc: Exception) {
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (exc: Throwable) {
                     reply.put("ok", false).put("error", exc.message ?: exc.javaClass.simpleName)
                 }
 
-                launch(Dispatchers.Main) {
+                val replyJson = reply.toString()
+                scope.launch(Dispatchers.Main) {
                     runCatching {
-                        replyProxy.postMessage(reply.toString())
+                        replyProxy.postMessage(replyJson)
                     }
                 }
             }

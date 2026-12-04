@@ -11,7 +11,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,8 +44,10 @@ class PythonEngineClient(
         private val LONG_METHODS = setOf(
             "get_event_article",
             "save_and_launch",
+            "continue_without_key",
             "test_api_key",
             "reset_arena",
+            "delete_all_local_data",
             "check_for_updates",
             "export_trade_journal",
             "shutdown",
@@ -67,7 +68,9 @@ class PythonEngineClient(
                     ?: return JSONObject().put("status", "error").put("message", "Activity unavailable")
                 return withContext(Dispatchers.Main) {
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                        }
                         activity.startActivity(intent)
                         JSONObject().put("status", "ok").put("url", url)
                     } catch (exc: Exception) {
@@ -125,15 +128,23 @@ class PythonEngineClient(
             }
         }
 
+        if (method == "continue_without_key") {
+            keyVault.saveApiKey("")
+            withContext(longDispatcher) {
+                Python.getInstance()
+                    .getModule("src.android_runtime")
+                    .callAttr("set_runtime_api_key", "")
+            }
+        }
+
         val dispatcher = if (method in LONG_METHODS) longDispatcher else fastDispatcher
-        val rawEnvelope = withContext(dispatcher) {
-            Python.getInstance()
+        val envelope = withContext(dispatcher) {
+            val rawEnvelope = Python.getInstance()
                 .getModule("src.android_runtime")
                 .callAttr("call_bridge_json", method, forwardedArgs.toString())
                 .toString()
+            JSONObject(rawEnvelope)
         }
-
-        val envelope = JSONObject(rawEnvelope)
         if (!envelope.optBoolean("ok", false)) {
             throw IllegalStateException(envelope.optString("error", "Bridge call failed"))
         }
@@ -166,21 +177,24 @@ class PythonEngineClient(
 
     suspend fun exportDebugLogs(): JSONObject {
         initReady.await()
-        val raw = withContext(longDispatcher) {
-            Python.getInstance()
+        val res = withContext(longDispatcher) {
+            val raw = Python.getInstance()
                 .getModule("src.android_runtime")
                 .callAttr("export_debug_logs_zip")
+            val pyJson = Python.getInstance().getModule("json").callAttr("dumps", raw).toString()
+            JSONObject(pyJson)
         }
-        val pyJson = withContext(longDispatcher) {
-            Python.getInstance().getModule("json").callAttr("dumps", raw).toString()
-        }
-        val res = JSONObject(pyJson)
         if (res.optBoolean("ok", false)) {
             val path = res.optString("path", "")
             val act = activityRef?.get()
             if (path.isNotBlank() && act != null) {
-                withContext(Dispatchers.Main) {
+                val shared = withContext(Dispatchers.Main) {
                     ExportManager.shareFile(act, File(path), "application/zip", "Export TradeBot0 Debug Logs")
+                }
+                if (!shared) {
+                    return JSONObject()
+                        .put("ok", false)
+                        .put("error", "No compatible app available to share debug logs.")
                 }
             }
         }
@@ -237,9 +251,5 @@ class PythonEngineClient(
             }
         }
         return if (res is JSONObject) res else JSONObject().put("ok", true)
-    }
-
-    fun saveApiKeyBlocking(key: String): Boolean = runBlocking {
-        keyVault.saveApiKey(key)
     }
 }

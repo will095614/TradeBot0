@@ -9,9 +9,11 @@ import com.google.crypto.tink.Aead
 import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
 
@@ -31,6 +33,12 @@ class ApiKeyVault(private val context: Context) {
     @Volatile
     var wasCorrupted: Boolean = false
         private set
+
+    fun consumeCorruptionNotice(): Boolean {
+        val flag = wasCorrupted
+        wasCorrupted = false
+        return flag
+    }
 
     init {
         AeadConfig.register()
@@ -59,55 +67,61 @@ class ApiKeyVault(private val context: Context) {
         }
     }
 
-    suspend fun loadApiKey(): String = mutex.withLock {
-        val b64 = runCatching {
-            context.tb0VaultDataStore.data.first()[KEY_CIPHERTEXT]
-        }.getOrNull().orEmpty()
-        if (b64.isBlank()) return@withLock ""
+    suspend fun loadApiKey(): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val b64 = runCatching {
+                context.tb0VaultDataStore.data.first()[KEY_CIPHERTEXT]
+            }.getOrNull().orEmpty()
+            if (b64.isBlank()) return@withLock ""
 
-        return@withLock try {
-            val cipher = Base64.decode(b64, Base64.NO_WRAP)
-            val plain = buildAead().decrypt(cipher, ASSOCIATED_DATA)
-            String(plain, StandardCharsets.UTF_8)
-        } catch (_: GeneralSecurityException) {
-            resetCorruptedStore()
-            ""
-        } catch (_: Exception) {
-            resetCorruptedStore()
-            ""
+            try {
+                val cipher = Base64.decode(b64, Base64.NO_WRAP)
+                val plain = buildAead().decrypt(cipher, ASSOCIATED_DATA)
+                String(plain, StandardCharsets.UTF_8)
+            } catch (_: GeneralSecurityException) {
+                resetCorruptedStore()
+                ""
+            } catch (_: Exception) {
+                resetCorruptedStore()
+                ""
+            }
         }
     }
 
-    suspend fun saveApiKey(rawKey: String): Boolean = mutex.withLock {
-        val cleaned = rawKey.trim()
-        if (cleaned.isEmpty()) {
-            return@withLock runCatching {
-                context.tb0VaultDataStore.edit { it.remove(KEY_CIPHERTEXT) }
-                true
-            }.getOrDefault(false)
-        }
-        return@withLock try {
-            val cipher = buildAead().encrypt(cleaned.toByteArray(StandardCharsets.UTF_8), ASSOCIATED_DATA)
-            val b64 = Base64.encodeToString(cipher, Base64.NO_WRAP)
-            context.tb0VaultDataStore.edit { prefs ->
-                prefs[KEY_CIPHERTEXT] = b64
+    suspend fun saveApiKey(rawKey: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val cleaned = rawKey.trim()
+            if (cleaned.isEmpty()) {
+                return@withLock runCatching {
+                    context.tb0VaultDataStore.edit { it.remove(KEY_CIPHERTEXT) }
+                    wasCorrupted = false
+                    true
+                }.getOrDefault(false)
             }
-            wasCorrupted = false
-            true
-        } catch (_: GeneralSecurityException) {
-            resetCorruptedStore()
             try {
                 val cipher = buildAead().encrypt(cleaned.toByteArray(StandardCharsets.UTF_8), ASSOCIATED_DATA)
                 val b64 = Base64.encodeToString(cipher, Base64.NO_WRAP)
                 context.tb0VaultDataStore.edit { prefs ->
                     prefs[KEY_CIPHERTEXT] = b64
                 }
+                wasCorrupted = false
                 true
+            } catch (_: GeneralSecurityException) {
+                resetCorruptedStore()
+                try {
+                    val cipher = buildAead().encrypt(cleaned.toByteArray(StandardCharsets.UTF_8), ASSOCIATED_DATA)
+                    val b64 = Base64.encodeToString(cipher, Base64.NO_WRAP)
+                    context.tb0VaultDataStore.edit { prefs ->
+                        prefs[KEY_CIPHERTEXT] = b64
+                    }
+                    wasCorrupted = false
+                    true
+                } catch (_: Exception) {
+                    false
+                }
             } catch (_: Exception) {
                 false
             }
-        } catch (_: Exception) {
-            false
         }
     }
 }

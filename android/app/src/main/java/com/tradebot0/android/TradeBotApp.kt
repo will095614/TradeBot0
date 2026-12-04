@@ -11,11 +11,17 @@ import com.tradebot0.android.platform.NetworkMonitor
 import com.tradebot0.android.security.ApiKeyVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TradeBotApp : Application(), DefaultLifecycleObserver {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lifecycleDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+    @Volatile
+    private var inForeground: Boolean = true
 
     lateinit var keyVault: ApiKeyVault
         private set
@@ -50,6 +56,11 @@ class TradeBotApp : Application(), DefaultLifecycleObserver {
                 val runtimeMod = py.getModule("src.android_runtime")
                 runtimeMod.callAttr("init_runtime", filesDir.absolutePath, apiKey)
                 engineClient.initReady.complete(Unit)
+                if (!inForeground) {
+                    appScope.launch(lifecycleDispatcher) {
+                        engineClient.suspendBackground()
+                    }
+                }
             } catch (exc: Throwable) {
                 engineClient.initReady.completeExceptionally(exc)
             }
@@ -57,13 +68,15 @@ class TradeBotApp : Application(), DefaultLifecycleObserver {
     }
 
     override fun onStart(owner: LifecycleOwner) {
-        appScope.launch(Dispatchers.IO) {
+        inForeground = true
+        appScope.launch(lifecycleDispatcher) {
             engineClient.resumeForeground()
         }
     }
 
     override fun onStop(owner: LifecycleOwner) {
-        appScope.launch(Dispatchers.IO) {
+        inForeground = false
+        appScope.launch(lifecycleDispatcher) {
             engineClient.suspendBackground()
         }
     }
