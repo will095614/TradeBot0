@@ -1,0 +1,15 @@
+# TradeBot0 direct dependencies
+# Versions pinned to the .venv verified working on 2026-11-13; the .venv also has tool dependencies such as graphify, not listed here
+aiohttp==3.14.5
+ccxt==4.5.91
+numpy==2.5.4
+pandas==3.1.0
+pywebview==6.2.1
+requests==2.34.2
+websockets==17.4
+yfinance==1.7.0
+
+# Development & build
+pytest==9.2.0
+pytest-asyncio==1.4.1
+pyinstaller==6.22.3

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>TradeBot0</title>
+  <link rel="stylesheet" href="mobile_app.css" />
+</head>
+<body>
+  <!-- Static Ambient Refractive Field (multi-stop radial gradients, zero blur FBOs) -->
+  <div id="tb0Ambient" class="tb0-ambient tb0-ambient--ocean" aria-hidden="true">
+    <div class="tb0-grain"></div>
+  </div>
+
+  <!-- Lightweight Edge Fades (zero stacked backdrop-filter tile bloat) -->
+  <div class="tb0-edge-fade tb0-edge-fade--top" aria-hidden="true"></div>
+  <div class="tb0-edge-fade tb0-edge-fade--bottom" aria-hidden="true"></div>
+
+  <!-- Scrollable Smartphone Stage -->
+  <main id="tb0Stage" class="tb0-stage">
+    <div id="tb0OfflineBanner" class="lg-glass offline-banner hidden" role="status">
+      <span class="status-dot status-dot--amber"></span>
+      <span id="tb0OfflineText">Reconnecting to live ETH/USD feed...</span>
+    </div>
+
+    <!-- Panel 1: Market -->
+    <section id="panelMarket" class="tb0-panel is-active" aria-label="Market">
+      <header class="lg-glass dynamic-island">
+        <div class="island-left">
+          <div class="tb0-lens"><span class="tb0-lens-core"></span></div>
+          <span class="island-symbol">ETH/USD</span>
+        </div>
+        <div class="island-right">
+          <button id="btnLivePill" type="button" class="live-pill live-pill--on" aria-label="Toggle live feed">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="livePillLabel">Paper</span>
+          </button>
+          <span id="mktGenBadge" class="lg-clear-chip chip-mono">Gen #1</span>
+        </div>
+      </header>
+
+      <div class="hero-price-block">
+        <div id="heroPriceFlow" class="hero-price tb0-mono">$0.00</div>
+        <div class="hero-meta-row">
+          <span id="heroDeltaFlow" class="hero-delta tb0-mono">+0.00%</span>
+          <span class="meta-dot">&middot;</span>
+          <span id="heroRangeText" class="hero-range tb0-mono">H -- &middot; L --</span>
+        </div>
+      </div>
+
+      <div class="lg-glass lg-crystal-slab chart-card">
+        <div class="lg-sheen" aria-hidden="true"></div>
+        <div id="chartWrap" class="chart-wrap">
+          <div id="chartScrubPill" class="dt-scrub-pill hidden"></div>
+          <canvas id="tb0ChartCanvas" class="chart-canvas" role="img" aria-label="ETH-USDT candlestick price chart with active simulated strategy brackets"></canvas>
+          <div id="chartEmpty" class="chart-empty hidden">Waiting for live ETH/USD bars...</div>
+        </div>
+        <div class="chart-toolbar">
+          <div id="segTf" class="lg-seg-bar seg-3 tb0-mono" role="group" aria-label="Chart timeframe">
+            <div id="segTfThumb" class="lg-seg-thumb"></div>
+            <button type="button" class="seg-btn is-active" data-tf="1m">1m</button>
+            <button type="button" class="seg-btn" data-tf="5m">5m</button>
+            <button type="button" class="seg-btn" data-tf="15m">15m</button>
+          </div>
+          <div id="segBars" class="lg-seg-bar seg-3 tb0-mono" role="group" aria-label="Candle window">
+            <div id="segBarsThumb" class="lg-seg-thumb"></div>
+            <button type="button" class="seg-btn" data-bars="30">30b</button>
+            <button type="button" class="seg-btn is-active" data-bars="60">60b</button>
+            <button type="button" class="seg-btn" data-bars="120">120b</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="lg-glass kpi-card">
+          <div class="lg-mini-vial">
+            <div id="vialPool" class="lg-mini-vial-fill vial-cyan" style="height:55%;">
+              <span class="lg-mini-vial-meniscus"></span>
+            </div>
+            <span class="lg-mini-vial-gloss"></span>
+          </div>
+          <div class="kpi-copy">
+            <div class="kpi-label">Virtual Pool</div>
+            <div id="kpiPoolVal" class="kpi-val tb0-mono" data-maskable>$500.0k</div>
+            <div id="kpiPoolSub" class="kpi-sub text-up tb0-mono">+0.00%</div>
+          </div>
+        </div>
+
+        <div class="lg-glass kpi-card">
+          <div class="lg-mini-vial">
+            <div id="vialExposure" class="lg-mini-vial-fill vial-violet" style="height:10%;">
+              <span class="lg-mini-vial-meniscus"></span>
+            </div>
+            <span class="lg-mini-vial-gloss"></span>
+          </div>
+          <div class="kpi-copy">
+            <div class="kpi-label">Exposure</div>
+            <div id="kpiExpVal" class="kpi-val tb0-mono" data-maskable>0.00 ETH</div>
+            <div id="kpiExpSub" class="kpi-sub tb0-mono">0.00x lev</div>
+          </div>
+        </div>
+
+        <div class="lg-glass kpi-card">
+          <div class="lg-mini-vial">
+            <div id="vialMomentum" class="lg-mini-vial-fill vial-emerald" style="height:50%;">
+              <span class="lg-mini-vial-meniscus"></span>
+            </div>
+            <span class="lg-mini-vial-gloss"></span>
+          </div>
+          <div class="kpi-copy">
+            <div class="kpi-label">Momentum</div>
+            <div id="kpiMomVal" class="kpi-val tb0-mono">RSI 50.0</div>
+            <div id="kpiMomSub" class="kpi-sub tb0-mono">ATR $--</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="jumpBotsCard" type="button" class="lg-glass jump-card">
+        <div class="jump-left">
+          <div id="jumpBotsMeta" class="jump-sub">Arena leader &middot; 5 competitors</div>
+          <div class="jump-title-row">
+            <span id="jumpLeaderDot" class="status-dot"></span>
+            <span id="jumpLeaderName" class="jump-title">Aggressive Momentum</span>
+            <span id="jumpLeaderRoi" class="jump-roi text-up tb0-mono">+0.00%</span>
+          </div>
+        </div>
+        <span class="lg-pill-prism jump-pill">Bots <span class="jump-chevron">&rsaquo;</span></span>
+      </button>
+
+      <button id="jumpIntelCard" type="button" class="lg-glass jump-card jump-card--compact">
+        <div class="jump-inline">
+          <span id="jumpMacroDot" class="status-dot status-dot--emerald"></span>
+          <span id="jumpMacroSummary" class="jump-inline-text">Normal &middot; Bidirectional &middot; 1.00x</span>
+        </div>
+        <span class="jump-muted-link">Intel <span class="jump-chevron">&rsaquo;</span></span>
+      </button>
+    </section>
+
+    <!-- Panel 2: Bots -->
+    <section id="panelBots" class="tb0-panel hidden" aria-label="Bots">
+      <header class="page-head">
+        <div>
+          <h1 class="page-title">Arena Bots</h1>
+          <div id="botsGenSub" class="page-sub tb0-mono">Gen #1 &middot; 30 trades left</div>
+        </div>
+        <button id="btnEvolveNow" type="button" class="tb0-cta-pill lg-pill-prism cta-sm">Evolve</button>
+      </header>
+
+      <div id="botsSeg" class="lg-seg-bar seg-2 seg-full" role="tablist" aria-label="Bots subview">
+        <div id="botsSegThumb" class="lg-seg-thumb"></div>
+        <button type="button" class="seg-btn is-active" data-botssub="strategies">Strategies (5)</button>
+        <button type="button" class="seg-btn" data-botssub="activity">Activity</button>
+      </div>
+
+      <div id="botsStrategiesView">
+        <div class="equity-strip">
+          <div>
+            <div class="equity-label">Combined equity</div>
+            <div class="equity-nums">
+              <span id="botsTotalEquity" class="equity-val tb0-mono" data-maskable>$500,000</span>
+              <span id="botsTotalPnl" class="equity-delta text-up tb0-mono">+$0 (+0.00%)</span>
+            </div>
+          </div>
+          <button id="btnBotsMask" type="button" class="lg-clear-chip tb0-cta-pill pill-btn">Hide</button>
+        </div>
+        <div id="botsList" class="stack-cards"></div>
+      </div>
+
+      <div id="botsActivityView" class="hidden">
+        <div id="riskSummaryBar" class="lg-glass risk-strip tb0-mono">
+          <div><span class="muted">Chop ER </span><span id="riskChopVal">--</span></div>
+          <div><span class="muted">Gross Lev </span><span id="riskLevVal">0.00x</span></div>
+          <div><span class="muted">Macro </span><span id="riskMacroVal">1.00x</span></div>
+        </div>
+        <div id="fillsList" class="stack-cards"></div>
+      </div>
+    </section>
+
+    <!-- Panel 3: Intel -->
+    <section id="panelIntel" class="tb0-panel hidden" aria-label="Intel">
+      <header class="page-head">
+        <h1 class="page-title">Market Intel</h1>
+        <div class="page-actions">
+          <button id="btnAiDiagPill" type="button" class="lg-pill-prism tb0-cta-pill ai-status-pill">
+            <span id="aiPillDot" class="status-dot status-dot--emerald"></span>
+            <span id="aiPillLabel">Gemini Standby</span>
+          </button>
+          <button id="btnIntelRefresh" type="button" class="lg-clear-chip icon-circle-btn" aria-label="Refresh news analysis" title="Refresh">
+            <span id="intelRefreshIcon" class="tb0-refresh-icon">&#8635;</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="lg-glass macro-card">
+        <div class="macro-iris" aria-hidden="true">
+          <span class="macro-iris-core"></span>
+        </div>
+        <div class="macro-copy">
+          <div class="macro-top-row">
+            <span id="macroRegimeBadge" class="regime-badge regime-badge--normal">Normal</span>
+            <span id="macroBiasMult" class="macro-bias tb0-mono">Bidirectional &middot; 1.00x</span>
+          </div>
+          <p id="macroHeadline" class="macro-headline">Macro regime balanced. Monitoring recent news telemetry.</p>
+          <div id="intelSyncRow" class="intel-sync-row hidden">
+            <div class="sync-track"><div id="intelSyncFill" class="sync-fill"></div></div>
+            <span id="intelSyncLabel" class="sync-label tb0-mono">Syncing...</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="intelFilterRow" class="filter-chips" role="group" aria-label="Filter intelligence stream">
+        <button type="button" class="filter-chip is-active" data-filter="all">All</button>
+        <button type="button" class="filter-chip" data-filter="crypto">Crypto</button>
+        <button type="button" class="filter-chip" data-filter="macro">Macro</button>
+        <button type="button" class="filter-chip" data-filter="fed">Fed</button>
+        <button type="button" class="filter-chip" data-filter="tech">AI Semis</button>
+      </div>
+
+      <div id="newsList" class="stack-cards"></div>
+    </section>
+
+    <!-- Panel 4: Settings -->
+    <section id="panelSettings" class="tb0-panel hidden" aria-label="Settings">
+      <header class="page-head">
+        <h1 class="page-title">Settings</h1>
+        <span id="settingsVersionBadge" class="lg-clear-chip chip-mono">V2.1.0</span>
+      </header>
+
+      <div class="settings-section-label">Arena engine</div>
+      <div class="lg-glass settings-group">
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Live market feed</div>
+            <div id="setLiveSub" class="settings-sub">Simulated ETH/USD paper arena</div>
+          </div>
+          <button id="togLiveFeed" type="button" class="lg-droplet-switch on" role="switch" aria-checked="true" aria-label="Toggle live market feed">
+            <span class="lg-droplet-thumb"></span>
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Auto-evolve</div>
+            <div id="setAutoEvolveSub" class="settings-sub">Scheduled evolution or 30 trades</div>
+          </div>
+          <button id="togAutoEvolve" type="button" class="lg-droplet-switch on" role="switch" aria-checked="true" aria-label="Toggle auto evolve">
+            <span class="lg-droplet-thumb"></span>
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Evolve interval</div>
+            <div class="settings-sub">Max wait between generations</div>
+          </div>
+          <select id="selEvolveInterval" class="lg-clear-chip glass-select tb0-mono" aria-label="Auto evolve interval">
+            <option value="3600">1 hour</option>
+            <option value="7200">2 hours</option>
+            <option value="14400">4 hours</option>
+            <option value="21600" selected>6 hours</option>
+            <option value="43200">12 hours</option>
+            <option value="86400">24 hours</option>
+          </select>
+        </div>
+
+        <button id="btnOpenReset" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title text-danger">Reset active arena</div>
+            <div class="settings-sub">Restore bots to $100k virtual cash (keeps API key &amp; settings)</div>
+          </div>
+          <span class="row-chevron" aria-hidden="true">&rsaquo;</span>
+        </button>
+      </div>
+
+      <div class="settings-section-label">AI &amp; intelligence</div>
+      <div class="lg-glass settings-group">
+        <button id="btnOpenAiSetup" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title">Gemini API key &amp; model</div>
+            <div id="setAiKeySub" class="settings-sub tb0-mono">Checking setup...</div>
+          </div>
+          <span class="row-chevron">&rsaquo;</span>
+        </button>
+
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Background article preload</div>
+            <div class="settings-sub">Prepare event briefs while idle &middot; uses additional Gemini API quota</div>
+          </div>
+          <button id="togPreload" type="button" class="lg-droplet-switch" role="switch" aria-checked="false" aria-label="Toggle background article preload">
+            <span class="lg-droplet-thumb"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-section-label">Display &amp; refraction</div>
+      <div class="lg-glass settings-group">
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Mask balances</div>
+            <div class="settings-sub">Blur dollar values across tabs</div>
+          </div>
+          <button id="togMask" type="button" class="lg-droplet-switch" role="switch" aria-checked="false" aria-label="Mask balances">
+            <span class="lg-droplet-thumb"></span>
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Keep screen on</div>
+            <div class="settings-sub">Prevent display sleep while watching &middot; increases battery usage</div>
+          </div>
+          <button id="togKeepScreen" type="button" class="lg-droplet-switch" role="switch" aria-checked="false" aria-label="Keep screen on">
+            <span class="lg-droplet-thumb"></span>
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Glass field</div>
+          </div>
+          <div id="segAmbient" class="lg-seg-bar seg-3" role="group" aria-label="Glass field mode">
+            <div id="segAmbientThumb" class="lg-seg-thumb"></div>
+            <button type="button" class="seg-btn is-active" data-ambient="ocean">Ocean</button>
+            <button type="button" class="seg-btn" data-ambient="aurora">Aurora</button>
+            <button type="button" class="seg-btn" data-ambient="pure">Min</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section-label">Data &amp; app</div>
+      <div class="lg-glass settings-group">
+        <div class="settings-row">
+          <div class="settings-copy">
+            <div class="settings-title">Export trade journal</div>
+          </div>
+          <div class="btn-pair">
+            <button id="btnExportCsv" type="button" class="lg-clear-chip tb0-cta-pill pill-btn">CSV</button>
+            <button id="btnExportJson" type="button" class="lg-clear-chip tb0-cta-pill pill-btn">JSON</button>
+          </div>
+        </div>
+
+        <button id="btnExportLogs" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title">Export debug logs</div>
+            <div class="settings-sub">Diagnostic bundle (no keys or DB)</div>
+          </div>
+          <span class="row-chevron">&rsaquo;</span>
+        </button>
+
+        <button id="btnCheckUpdates" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title">Check for updates</div>
+            <div id="setUpdateSub" class="settings-sub tb0-mono">Current: V2.1.0</div>
+          </div>
+          <span class="row-chevron">&rsaquo;</span>
+        </button>
+
+        <div id="updateInstallRow" class="settings-row hidden">
+          <button id="btnInstallUpdate" type="button" class="tb0-cta-pill lg-pill-prism full-cta">Download &amp; Install Update</button>
+        </div>
+
+        <button id="btnRemoveApiKey" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title">Remove stored Gemini API key</div>
+            <div class="settings-sub">Clear encrypted key from Android Keystore</div>
+          </div>
+          <span class="row-chevron" aria-hidden="true">&rsaquo;</span>
+        </button>
+
+        <button id="btnDeleteAllData" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title text-danger">Delete all local data</div>
+            <div class="settings-sub">Wipe API key, preferences, journals, caches &amp; arena DB</div>
+          </div>
+          <span class="row-chevron" aria-hidden="true">&rsaquo;</span>
+        </button>
+
+        <button id="btnOpenLegal" type="button" class="settings-row settings-row--btn">
+          <div class="settings-copy">
+            <div class="settings-title">About &amp; Legal</div>
+            <div class="settings-sub">will095614 &middot; Privacy, Terms, MIT &amp; Third-Party Licenses</div>
+          </div>
+          <span class="row-chevron" aria-hidden="true">&rsaquo;</span>
+        </button>
+      </div>
+
+      <div class="settings-group-action">
+        <button id="btnShutdownArena" type="button" class="lg-glass danger-bar-btn">Save progress &amp; exit</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Translucent Capsule Tab Bar -->
+  <nav id="tb0TabBar" class="lg-tab-bar" role="tablist" aria-label="Main sections">
+    <span id="tb0TabIndicator" class="lg-tab-indicator" aria-hidden="true"></span>
+    <button type="button" class="lg-tab-btn is-active" data-tab="market" role="tab" aria-selected="true">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+      <span>Market</span>
+    </button>
+    <button type="button" class="lg-tab-btn" data-tab="bots" role="tab" aria-selected="false">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+      <span>Bots</span>
+    </button>
+    <button type="button" class="lg-tab-btn" data-tab="intel" role="tab" aria-selected="false">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+      <span>Intel</span>
+    </button>
+    <button type="button" class="lg-tab-btn" data-tab="settings" role="tab" aria-selected="false">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51.31.13.65.2.99.2H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- Toast & Floating Bottom Sheet Host -->
+  <div id="tb0Toast" class="tb0-toast lg-pill-prism hidden" role="status" aria-live="polite"></div>
+  <div id="tb0SheetHost" class="hidden" aria-hidden="true"></div>
+
+  <script src="android_bridge_shim.js"></script>
+  <script src="mobile_app.js"></script>
+</body>
+</html>

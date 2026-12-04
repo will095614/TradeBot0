@@ -1,0 +1,71 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Virtual Environments
+.venv/
+.freebuff/
+env/
+venv/
+ENV/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local memory / run histories (created dynamically at runtime)
+memory/
+
+# Android / Gradle / Python-for-Android build outputs & keystores
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+keystore.properties
+.cxx/
+.buildozer/
+.externalNativeBuild/
+local.properties
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+
+# IDE & Editor caches
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# TradeBot0 runtime logs & local databases
+data/logs/
+logs/
+data/*.db
+data/*.db-*
+graphify-out/
+.graphifyignore
+
+# Runtime system config: per-machine state, never versioned
+data/system_config.json
+
+# Local secrets (never versioned; API key lives in data/system_config.json, never in the repo)
+.env
+.env.*

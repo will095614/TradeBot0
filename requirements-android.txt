@@ -1,0 +1,6 @@
+# TradeBot0 for Android V1.0.0 runtime dependencies (Chaquopy 17.2.0 / Python 3.13)
+# Zero pandas, numpy, yfinance, ccxt, pywebview, or pyinstaller required.
+requests==2.34.2
+websockets==17.4
+aiohttp==3.14.5
+certifi>=2026.6.17
