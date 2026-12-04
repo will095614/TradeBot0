@@ -36,7 +36,7 @@ def test_v321_version_and_readme_english():
 
     assert '#define MyAppVersion "V3.3.0"' in iss
     assert "VersionInfoVersion=3.3.0" in iss
-    assert "https://github.com/will095614/TradeBot0/releases/download/v3.3.0/TradeBot0Setup-V3.3.0.exe" in readme
+    assert "https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V3.3.0.exe" in readme
     assert "Traditional Chinese" not in readme
 
 
