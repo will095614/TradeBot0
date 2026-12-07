@@ -1,6 +1,7 @@
 """Compliance audit regression tests for TradeBot0 for Android."""
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from src import app_paths
 from src.gui.bridge_service import ArenaController, BRIDGE_METHODS
 from src.intelligence.config_manager import ConfigManager
 from src.intelligence.ingestion import SEC_EDGAR_USER_AGENT
+from src.logging_setup import configure_logging
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -57,11 +59,15 @@ def test_android_python_privacy_and_defaults(tmp_path):
 
     app_paths.set_base_dir(tmp_path)
     try:
+        log_dir = configure_logging(app_paths.get_log_dir())
+        rotated = log_dir / "tradebot0.log.1"
+        rotated.write_text("OLD_SENTINEL_LOG_LINE\n", encoding="utf-8")
+        (log_dir / "tradebot0.log").write_text("ACTIVE_SENTINEL_LOG_LINE\n", encoding="utf-8")
+
         cm = ConfigManager(persist_key_to_file=False)
         assert cm.get_preload_intel_articles() is False
         ctrl = ArenaController(
             persist_key_to_file=False,
-            skip_legacy_omniroute_migration=True,
             initial_api_key="AIzaSyAndroidCompliance777",
         )
         try:
@@ -77,9 +83,17 @@ def test_android_python_privacy_and_defaults(tmp_path):
             wiped = ctrl.bridge.delete_all_local_data()
             assert wiped["ok"] is True
             assert wiped["gemini_key_configured"] is False
+            assert "logs" in wiped["cleared"]
+            assert not rotated.exists()
+            fresh_log = (log_dir / "tradebot0.log").read_text(encoding="utf-8")
+            assert "ACTIVE_SENTINEL_LOG_LINE" not in fresh_log
         finally:
             ctrl.stop()
     finally:
+        for handler in list(logging.getLogger().handlers):
+            if isinstance(handler, logging.FileHandler):
+                handler.close()
+                logging.getLogger().removeHandler(handler)
         app_paths.set_base_dir(None)
 
 

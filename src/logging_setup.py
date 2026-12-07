@@ -56,6 +56,35 @@ class _SafeRotatingFileHandler(RotatingFileHandler):
                     pass
 
 
+def _redacted_log_label(path: Path) -> str:
+    """Returns a display path with the user's home/AppData/bundle prefix redacted."""
+    try:
+        resolved = path.resolve()
+    except Exception:
+        return path.name
+    if getattr(sys, "frozen", False):
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            try:
+                rel = resolved.relative_to((Path(appdata) / "TradeBot0").resolve())
+                return str(Path("%APPDATA%") / "TradeBot0" / rel)
+            except Exception:
+                pass
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            try:
+                rel = resolved.relative_to(Path(meipass).resolve())
+                return str(Path("<bundle>") / rel)
+            except Exception:
+                pass
+    try:
+        home = Path.home().resolve()
+        rel = resolved.relative_to(home)
+        return str(Path("~") / rel)
+    except Exception:
+        return path.name
+
+
 def configure_logging(log_dir: Optional[Path] = None) -> Path:
     """Configure the root logger. Returns the log directory actually used.
 
@@ -96,5 +125,5 @@ def configure_logging(log_dir: Optional[Path] = None) -> Path:
         handlers.append(logging.NullHandler())
     logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT, handlers=handlers, force=True)
     if file_handler_attached:
-        logging.getLogger("TradeBot0").info("Logging to %s", resolved / LOG_FILENAME)
+        logging.getLogger("TradeBot0").info("Logging to %s", _redacted_log_label(resolved / LOG_FILENAME))
     return resolved

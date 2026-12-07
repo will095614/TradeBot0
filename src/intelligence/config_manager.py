@@ -9,7 +9,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import sys
 import tempfile
 import threading
@@ -35,38 +34,10 @@ DEFAULT_SYSTEM_CONFIG: Dict[str, Any] = {
     "gemini_model": DEFAULT_GEMINI_MODEL,
     "preload_intel_articles": False,
     "last_setup_ts": 0.0,
-    "legacy_omniroute_migrated": False,
-    "legacy_runtime_cleaned": False,
     # Audit 3.21: redeploy when all five strategies are flat. Default ON
     # preserves current behaviour; OFF leaves a flat arena flat.
     "auto_redeploy_when_flat": True,
 }
-
-_ENV_QUOTED_RE = re.compile(r"""^(['"])([\s\S]*)\1\s*(?:#.*)?$""")
-_ENV_INLINE_COMMENT_RE = re.compile(r"\s+#.*$")
-
-
-def _extract_env_var_from_file(env_path: Path, target_key: str) -> str:
-    """Reads a single variable from a legacy .env file without modifying or logging it."""
-    if not env_path or not env_path.is_file():
-        return ""
-    try:
-        lines = env_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    except OSError:
-        return ""
-    for raw_line in lines:
-        line = (raw_line or "").lstrip("\ufeff").strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, raw_val = line.split("=", 1)
-        if k.strip() != target_key:
-            continue
-        val = raw_val.strip()
-        m = _ENV_QUOTED_RE.match(val)
-        if m:
-            return m.group(2)
-        return _ENV_INLINE_COMMENT_RE.sub("", val).strip()
-    return ""
 
 
 class ConfigManager:
@@ -259,71 +230,6 @@ class ConfigManager:
         else:
             os.environ.pop("GEMINI_API_KEY", None)
         return {"ok": True, "configured": len(cleaned) >= 4}
-
-    def migrate_legacy_omniroute_once(
-        self,
-        legacy_env_path: Optional[Path] = None,
-        legacy_runtime_dir: Optional[Path] = None,
-    ) -> Dict[str, Any]:
-        """One-time upgrade helper for V2.x -> V3.0.0 installs.
-
-        Imports GEMINI_API_KEY from ~/.omniroute/.env if system_config.json has none yet
-        (without touching or deleting ~/.omniroute), and removes the orphaned local
-        %LOCALAPPDATA%\\TradeBot0\\runtime folder once.
-        """
-        if legacy_env_path is None and legacy_runtime_dir is None and os.environ.get("PYTEST_CURRENT_TEST"):
-            return {"imported_key": False, "cleaned_runtime": False}
-
-        cfg_initial = self.load_config()
-        updates: Dict[str, Any] = {}
-        imported = False
-        cleaned_runtime = False
-
-        if not cfg_initial.get("legacy_omniroute_migrated", False):
-            env_path = (
-                Path(legacy_env_path)
-                if legacy_env_path is not None
-                else (None if self._custom_data_dir else (Path.home() / ".omniroute" / ".env"))
-            )
-            if env_path is not None and not self.sanitize_key(cfg_initial.get("gemini_api_key", "")):
-                legacy_key = self.sanitize_key(_extract_env_var_from_file(env_path, "GEMINI_API_KEY"))
-                if legacy_key and legacy_key.isascii():
-                    updates["gemini_api_key"] = legacy_key
-                    os.environ["GEMINI_API_KEY"] = legacy_key
-                    imported = True
-                    logger.info("Imported legacy GEMINI_API_KEY into system_config.json")
-            updates["legacy_omniroute_migrated"] = True
-
-        if not cfg_initial.get("legacy_runtime_cleaned", False):
-            rt_dir: Optional[Path] = None
-            if legacy_runtime_dir is not None:
-                rt_dir = Path(legacy_runtime_dir)
-            elif not self._custom_data_dir and getattr(sys, "frozen", False):
-                local_app = os.environ.get("LOCALAPPDATA")
-                if local_app:
-                    rt_dir = Path(local_app) / "TradeBot0" / "runtime"
-            if rt_dir is not None and rt_dir.exists() and rt_dir.is_dir() and not rt_dir.is_symlink():
-                try:
-                    shutil.rmtree(rt_dir, ignore_errors=True)
-                    cleaned_runtime = not rt_dir.exists()
-                    logger.info("Cleaned legacy AI runtime directory: %s (removed=%s)", rt_dir, cleaned_runtime)
-                except Exception as exc:
-                    logger.debug("Legacy runtime cleanup skipped (%s): %s", rt_dir, exc)
-            if rt_dir is None or not rt_dir.exists():
-                updates["legacy_runtime_cleaned"] = True
-
-        if updates:
-            with self._io_lock:
-                latest_cfg = self.load_config()
-                for stale_key in ("gateway_port", "gateway_host", "configured_providers"):
-                    latest_cfg.pop(stale_key, None)
-                latest_cfg.update(updates)
-                content = json.dumps(latest_cfg, indent=2, ensure_ascii=False)
-                self._atomic_write_text(self.config_file, content)
-                self._config_cache_key = None
-                self._config_cache = None
-
-        return {"imported_key": imported, "cleaned_runtime": cleaned_runtime}
 
     @staticmethod
     def coerce_bool(val: Any, default: bool = True) -> bool:

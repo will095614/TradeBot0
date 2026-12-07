@@ -22,6 +22,7 @@ from src.intelligence.config_manager import (
     ConfigManager,
 )
 from src.intelligence.gemini_client import DEFAULT_GEMINI_BASE_URL, probe_gemini_api_key
+from src.logging_setup import _redacted_log_label
 from src.update_checker import check_for_updates as _run_update_check
 from src.update_checker import get_manifest_url
 from src.version import APP_VERSION
@@ -200,7 +201,7 @@ def _load_asset(filename: str) -> str:
     if path.exists():
         with open(path, "r", encoding="utf-8") as f:
             return f.read()
-    logger.error("Asset file not found: %s", path)
+    logger.error("Asset file not found: %s", _redacted_log_label(path))
     return ""
 
 
@@ -208,14 +209,14 @@ def _load_binary_data_uri(filename: str, mime_type: str) -> Optional[str]:
     """Read a binary asset file as a base64 data URI, or None if missing."""
     path = _ASSETS_DIR / filename
     if not path.exists():
-        logger.debug("Optional binary asset not found: %s", path)
+        logger.debug("Optional binary asset not found: %s", _redacted_log_label(path))
         return None
     try:
         raw = path.read_bytes()
         encoded = base64.b64encode(raw).decode("ascii")
         return f"data:{mime_type};base64,{encoded}"
     except Exception as e:
-        logger.warning("Failed to encode asset %s: %s", path, e)
+        logger.warning("Failed to encode asset %s: %s", _redacted_log_label(path), e)
         return None
 
 
@@ -934,10 +935,6 @@ class ArenaDashboard:
     def __init__(self, initial_cash: Decimal = Decimal("100000.00")) -> None:
         self.initial_cash = initial_cash
         self.config_manager = ConfigManager()
-        try:
-            self.config_manager.migrate_legacy_omniroute_once()
-        except Exception as e:
-            logger.debug("Legacy config migration check failed: %s", e)
         try:
             _cfg = self.config_manager.load_config()
             _auto_redeploy = bool(_cfg.get("auto_redeploy_when_flat", True))

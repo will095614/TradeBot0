@@ -13,7 +13,7 @@ Everything TradeBot0 creates during simulation is stored locally on your device:
 - **Windows:** `%APPDATA%\TradeBot0\` (settings, optional Gemini API key encrypted with Windows DPAPI, SQLite market/trade history database, strategy evolution history, rotating log files, and any trade journals you choose to export), plus minimal UI preferences (backdrop mode, balance mask) in WebView storage.
 - **Android:** Private app storage (SQLite market/trade history database, strategy evolution history, rotating log files, and temporary exported files cleaned up after sharing/saving), your optional Gemini API key encrypted with Tink AES-256-GCM using Android Keystore, and minimal UI preferences in local WebView storage. Cloud backup (`allowBackup`) and WebView cookies are disabled so local data and keys are not synced to remote backups.
 
-TradeBot0 does not read your contacts, location, photos, microphone, camera, or device advertising IDs. Legacy configuration migration (importing an existing Gemini key from `~/.omniroute/.env` or cleaning old local runtimes) only runs with explicit user action/consent.
+TradeBot0 does not read your contacts, location, photos, microphone, camera, or device advertising IDs, and it does not import settings or keys from other apps.
 
 ## 2. Optional Google Gemini API Key
 

@@ -57,7 +57,6 @@ def init_runtime(
         log_dir = configure_logging(app_paths.get_log_dir())
         controller = ArenaController(
             persist_key_to_file=False,
-            skip_legacy_omniroute_migration=True,
             initial_api_key=initial_api_key or "",
             default_manifest_url=manifest_url or DEFAULT_ANDROID_MANIFEST_URL,
             on_open_external_url=on_open_external_url,

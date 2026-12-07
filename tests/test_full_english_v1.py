@@ -217,7 +217,6 @@ def test_bridge_service_audit_fixes(tmp_path, monkeypatch) -> None:
 
     ctrl = bridge_mod.ArenaController(
         persist_key_to_file=False,
-        skip_legacy_omniroute_migration=True,
         initial_api_key="AIzaSyDummyKey123456",
     )
     try:

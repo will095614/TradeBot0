@@ -30,6 +30,7 @@ from src.intelligence.config_manager import (
     ConfigManager,
 )
 from src.intelligence.gemini_client import DEFAULT_GEMINI_BASE_URL, probe_gemini_api_key
+from src.logging_setup import configure_logging
 from src.update_checker import check_for_updates as _run_update_check
 from src.version import APP_VERSION
 
@@ -79,7 +80,6 @@ class ArenaController:
         self,
         initial_cash: Decimal = Decimal("100000.00"),
         persist_key_to_file: bool = False,
-        skip_legacy_omniroute_migration: bool = True,
         initial_api_key: str = "",
         default_manifest_url: Optional[str] = None,
         on_open_external_url: Optional[Callable[[str], bool]] = None,
@@ -93,11 +93,6 @@ class ArenaController:
         self.on_shutdown_complete = on_shutdown_complete
 
         self.config_manager = ConfigManager(persist_key_to_file=persist_key_to_file)
-        if not skip_legacy_omniroute_migration:
-            try:
-                self.config_manager.migrate_legacy_omniroute_once()
-            except Exception as exc:
-                logger.debug("Legacy config migration check failed: %s", exc)
         if initial_api_key:
             self.config_manager.set_runtime_api_key(initial_api_key)
 
@@ -965,6 +960,25 @@ class ArenaBridgeService:
                     cleared.append(tag)
                 except Exception as exc:
                     logger.debug("Directory cleanup warning (%s): %s", tag, exc)
+
+            log_dir = app_paths.get_log_dir()
+            root_logger = logging.getLogger()
+            for handler in list(root_logger.handlers):
+                if isinstance(handler, logging.FileHandler):
+                    try:
+                        handler.flush()
+                        handler.close()
+                    except Exception:
+                        pass
+                    root_logger.removeHandler(handler)
+            if log_dir.is_dir():
+                for lf in log_dir.glob("tradebot0.log*"):
+                    try:
+                        lf.unlink()
+                    except OSError:
+                        pass
+            configure_logging(log_dir)
+            cleared.append("logs")
 
             return {
                 "ok": True,
