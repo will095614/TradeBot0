@@ -123,7 +123,7 @@ def test_english_llm_process_batch_accepts_english_without_cjk_rejection():
 def test_v2_mobile_frontend_contracts():
     from src.version import APP_VERSION
 
-    assert APP_VERSION == "V2.1.0"
+    assert APP_VERSION == "V2.1.1"
 
     root = Path(__file__).resolve().parent.parent
     html_text = (root / "android" / "app" / "src" / "main" / "assets" / "mobile_app.html").read_text(encoding="utf-8")
