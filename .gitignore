@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+/.venv/
+.pytest_cache/
+
+# Builds
+/build/
+/dist/
+/installer-output/
+
+# Settings, database and logs of a run from source
+/data/
+
+# Keys and passwords
+.env
+.env.*
+
+# Tools of whoever works on it
+/graphify-out/
+.graphifyignore
+/.freebuff/
+/.cloud-attachments/
+.idea/
+.vscode/
+
+# Windows
+Thumbs.db
+Desktop.ini
+*.lnk

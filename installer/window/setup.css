@@ -1,0 +1,33 @@
+#sky, #page { position: absolute; left: 0; top: 0; width: 940px; height: 580px; }
+.bar { left: 0; top: 0; width: 940px; height: 56px; padding: 0 12px 0 40px; app-region: drag; -webkit-app-region: drag; }
+.bar button { width: 40px; height: 40px; app-region: no-drag; -webkit-app-region: no-drag; }
+.words { left: 40px; top: 76px; width: 440px; }
+.words h1 { font-size: 64px; line-height: 80px; font-weight: 560; letter-spacing: -.035em; }
+.words .big { font-size: 112px; line-height: 120px; font-weight: 540; letter-spacing: -.045em; }
+.words p { margin-top: 10px; max-width: 380px; font-size: 18px; line-height: 26px; text-wrap: pretty; }
+.panel { left: 524px; bottom: 24px; width: 392px; padding: 18px 24px 24px; --dy: 28px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 68px; }
+.row > div:first-child { min-width: 0; }
+.row .ok { color: var(--up); }
+.cta { width: 100%; height: 56px; font-size: 18px; font-weight: 600; }
+.quiet { width: 100%; height: 44px; font-size: 16px; font-weight: 600; }
+.small { flex: none; height: 40px; padding: 0 18px; font-size: 15px; font-weight: 600; }
+.foot { padding-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.remove { color: var(--ink); background-color: #FFB79C; box-shadow: inset 0 1px 1px rgba(255,255,255,.7); }
+.remove:hover:not(:disabled) { background-color: #FFC8B2; }
+.step { gap: 14px; min-height: 52px; font-size: 17px; font-weight: 600; color: rgba(236,245,248,.78); transition: color .28s; }
+.step.on { color: var(--text); }
+.step svg { stroke-width: 2.5; }
+.step circle { stroke: rgba(255,255,255,.24); }
+.step .part { stroke: var(--accent); }
+.step .done { color: var(--up); }
+.tip { gap: 16px; padding: 12px 0; }
+.tip b { flex: none; width: 24px; font-size: 26px; line-height: 30px; font-weight: 540; color: var(--accent); }
+.scrim { inset: 0; z-index: 8; background: rgba(5,18,27,.46); border-radius: 0; }
+.sheet { z-index: 9; --r: 36px; --ds: .96; --tint: rgba(10,30,42,.62); }
+.terms { left: 130px; top: 36px; width: 680px; height: 508px; padding: 26px 28px 24px; gap: 16px; }
+.terms .sc { flex: 1; min-height: 0; padding: 0 12px 26px 0; }
+.notice { left: 260px; top: 150px; width: 420px; padding: 30px 24px 24px; gap: 8px; }
+.notice h2 { margin: 0 8px; font-size: 22px; line-height: 28px; }
+.notice p { margin: 0 8px 18px; font-size: 16px; line-height: 24px; text-wrap: pretty; }
+.notice .cta { height: 50px; font-size: 16px; }

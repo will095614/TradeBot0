@@ -1,0 +1,132 @@
+/* TradeBot0's glass, type and controls, shared by the app and the installer window.
+   Short utility names: a absolute, v column, r row, rb row with space between, c centred,
+   m muted, s small, w bold, e right aligned. No gradients here: see shade() in glass.js. */
+@font-face { font-family: 'Instrument Sans'; src: url(instrument-sans.woff2) format('woff2'); font-weight: 400 700; font-stretch: 75% 100%; font-display: block; }
+
+:root {
+  --up: #7CE7C3; --down: #FFAB8C; --text: #F4F9FA; --muted: rgba(236,245,248,.86); --accent: #8FE6D0;
+  --ink: #0B2430; --well: rgba(4,16,24,.28); --ease: cubic-bezier(.22,1,.36,1); --move: .42s;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #22364A; user-select: none; cursor: default; }
+body { color: var(--text); font: 400 14px/20px 'Instrument Sans', 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; word-spacing: .09em; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, dl, dd { margin: 0; }
+h1, h2, h3, h4 { font-weight: 600; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button, input { font: inherit; word-spacing: inherit; color: inherit; border: 0; background: none; padding: 0; }
+button { cursor: pointer; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+input { user-select: text; cursor: text; }
+input::placeholder { color: rgba(236,245,248,.8); opacity: 1; }
+:is(button, input, a, [tabindex]):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.a { position: absolute; }
+.v { display: flex; flex-direction: column; }
+.r { display: flex; align-items: center; }
+.rb { display: flex; align-items: center; justify-content: space-between; }
+.c { display: grid; place-items: center; }
+.h1 { font-size: 20px; line-height: 26px; font-weight: 600; }
+.h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.h3 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.m { color: var(--muted); }
+.s { font-size: 13.5px; line-height: 18px; }
+.w { font-weight: 600; }
+.e { text-align: right; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.ln { border-top: 1px solid rgba(255,255,255,.1); }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A pane of glass lies on the picture, and the picture draws the glass (see picture.js) */
+.g { border-radius: var(--r, 32px); }
+.g:not(.a) { position: relative; }
+
+/* A sheet comes up over the page, so the browser bends and frosts what is behind it */
+.o { position: absolute; border-radius: var(--r, 34px); background: var(--tint, rgba(10,30,42,.7)); backdrop-filter: var(--rim-lens, blur(20px)) saturate(1.25); box-shadow: 0 22px 44px -22px rgba(2,12,20,.62), 0 2px 8px rgba(2,12,20,.16), inset 0 1px 1px rgba(255,255,255,.22), inset 0 -10px 22px -12px rgba(255,255,255,.16); }
+/* While its size changes it is painted once. A sheet that grows has the colour of its glass and turns clear at the end;
+   one that shrinks is only frosted: the lens at its rim is made for one size. */
+.moving { will-change: transform; }
+.o { transition: background-color .3s; }
+.o.moving { background-color: rgba(12,42,56,.97); backdrop-filter: none; }
+.o.moving.back { background-color: var(--tint, rgba(10,30,42,.7)); backdrop-filter: blur(14px) saturate(1.25); }
+.o::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: var(--r, 34px) solid transparent; border-image: var(--rim) 160 / var(--r, 34px); }
+
+/* See rehearse() in glass.js. Each part is faint by itself: inside a faint box, a sheet sees nothing to bend.
+   Bending is learned only from a lens that is not faint and a little enlarged, as it is while it moves. It
+   lies on the empty sky, where nobody sees it. */
+.rehearsal { position: fixed; left: 40px; top: 40px; width: 480px; pointer-events: none; }
+.rehearsal > :not(.grip), .rehearsal > .grip > * { opacity: var(--faint, .01); }
+.rehearsal > .grip, .rehearsal > .grip > .th { background: none; box-shadow: none; }
+.rehearsal > .grip > .th { opacity: 1; scale: 1.06 1.14; }
+
+/* Stands on the picture and moves with it (see pin in glass.js) */
+.pin { position: absolute; left: 0; top: 0; will-change: transform; }
+
+/* Buttons: b plain, f filled, p main */
+.b { border-radius: 999px; transition: background-color .2s, transform .16s; }
+.b:hover:not(:disabled) { background-color: rgba(255,255,255,.13); }
+.b:active:not(:disabled) { transform: scale(.97); }
+/* The edge of small glass: a hair all around, brighter where the light falls on it. One line on top alone breaks off at the corners. */
+:root { --lit: inset 0 0 0 .75px rgba(255,255,255,.13), inset 0 .75px 1.5px rgba(255,255,255,.3), inset 0 -1px 2.5px rgba(255,255,255,.1); }
+.b[aria-pressed="true"], .b[aria-current="page"] { background-color: rgba(255,255,255,.17); box-shadow: var(--lit); }
+.f { background-color: rgba(255,255,255,.12); box-shadow: var(--lit); }
+.p { background-color: #EAF6F8; color: #0F2733; }
+.p:hover:not(:disabled) { background-color: #fff; }
+
+/* Choice: a sunken track with a sliding thumb. --i: its place, --at: where it is while it is dragged */
+.sg, .nf, .in1 { border-radius: 999px; background: rgba(4,16,24,.3); box-shadow: inset 0 1px 3px rgba(2,10,16,.42); }
+.sg, .sw { touch-action: pan-y; }
+.sg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 44px; padding: 4px; font-weight: 600; }
+.sg button { position: relative; border-radius: 999px; color: var(--muted); transition: color .2s; }
+.sg:not([data-near]) button[aria-pressed="true"], .sg button.on { color: #fff; }
+.th { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 2)); translate: calc(var(--at, var(--i, 0)) * 100%); border-radius: 999px; background-color: rgba(255,255,255,.22); box-shadow: inset 0 0 0 .75px rgba(255,255,255,.2), inset 0 .75px 1.5px rgba(255,255,255,.44), inset 0 -1px 2.5px rgba(255,255,255,.18), 0 3px 8px -2px rgba(2,10,16,.45); transition: translate var(--move) var(--ease), scale .2s, background-color .28s, opacity .2s; }
+/* Under the pointer it follows at once, and is clear glass that bends the names it passes */
+.grip :is(.th, i) { transition-duration: 0s, .2s, .28s; }
+[data-none]:not(.grip) .th { opacity: 0; } /* something else was typed */
+.grip .th { z-index: 1; pointer-events: none; background-color: rgba(255,255,255,.07); backdrop-filter: var(--rim-lens); }
+
+.sw { position: relative; flex: none; width: 52px; height: 30px; border-radius: 15px; background: rgba(4,16,24,.4); box-shadow: inset 0 1px 3px rgba(2,10,16,.5); transition: background-color .2s; }
+.sw i { position: absolute; top: 3px; left: 3px; width: 28px; height: 24px; border-radius: 12px; background: #F6FBFC; translate: calc(var(--at, var(--i, 0)) * 18px); transition: translate var(--move) var(--ease), scale .2s; }
+.sw[aria-checked="true"] { --i: 1; }
+.sw[aria-checked="true"]:not([data-near]), .sw[data-near="1"] { background: #5FCFB0; }
+
+/* The check is 19.8 long: one dash of 20 shows all of it, and the gap of 30 hides it with its round ends */
+.ck { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 4px; border-radius: 8px; }
+.ck svg { border-radius: 6px; background-color: rgba(4,16,24,.4); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55); stroke-width: 3; stroke-dasharray: 20 30; stroke-dashoffset: 25; color: var(--ink); transition: stroke-dashoffset .28s ease-out, background-color .2s, box-shadow .2s; }
+.ck[aria-checked="true"] svg { stroke-dashoffset: 0; background-color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* Scrolls, and fades where more is waiting */
+.sc { overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.28) transparent; mask: var(--solid) top / 100% calc(100% - 26px) no-repeat, var(--fade) bottom / 100% 26px no-repeat; }
+
+/* Rolling digits */
+.od { display: inline-flex; align-items: flex-start; height: round(1.2em, 4px); line-height: round(1.2em, 4px); padding: 0 .08em; margin: 0 -.08em; overflow-y: clip; white-space: pre; }
+/* Large digits fade in and out at the edges, and only while they turn: every mask is drawn apart */
+.od.turning { mask: var(--edge) center / 100% 100%; }
+.od b { display: block; font-weight: inherit; }
+.od .n { will-change: transform; }
+.od .n::before { content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9"; }
+
+/* Coming and going. --dx, --dy and --ds say where from. */
+@keyframes move-in { from { transform: translate(var(--dx, 0), var(--dy, 0)) scale(var(--ds, 1)); } }
+@keyframes move-out { to { transform: translate(var(--dx, 0), var(--dy, 0)) scale(var(--ds, 1)); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+.in { animation: move-in var(--move) var(--ease), fade-in .28s ease-out; }
+.bye { pointer-events: none; animation: move-out .22s ease-in forwards, fade-out .2s ease-in forwards; }
+.inh { animation: fade-in .28s ease-out; }
+
+/* Legal texts */
+.doc { font-size: 15px; line-height: 23px; user-select: text; cursor: text; }
+.doc :is(h2, h3, h4) { font-size: 16px; line-height: 22px; margin: 18px 0 4px; }
+.doc > :first-child { margin-top: 0; }
+.doc h2 { font-size: 19px; line-height: 26px; }
+.doc p, .doc ul, .doc table { margin: 0 0 10px; }
+.doc ul { padding-left: 20px; }
+.doc li { margin-bottom: 4px; }
+.doc code { font: inherit; font-weight: 600; }
+.doc table { border-collapse: collapse; }
+.doc :is(td, th) { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; border-top: 1px solid rgba(255,255,255,.12); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

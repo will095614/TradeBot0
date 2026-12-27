@@ -1,0 +1,120 @@
+# TradeBot0 for Windows
+
+Desktop simulation arena: five paper-trading strategies and the user, who trades by hand, on
+live ETH/USD quotes, with optional Gemini news analysis. Python 3.12 backend, pywebview (Edge WebView2) window,
+plain HTML/CSS/JS frontend. The product UI and docs are English only.
+
+## Project rules (always apply)
+
+@.agent/rules/coding-standards.md
+@.agent/rules/tdd-workflow.md
+@.agent/rules/trading-guardrails.md
+@.agents/rules/graphify.md
+
+## Commands
+
+Use the project venv, not the system Python.
+
+- Tests: `.venv\Scripts\python.exe -m pytest -q`
+- Real-browser UI tests only: `.venv\Scripts\python.exe -m pytest -q tests/test_ui_browser.py`
+  (headless Edge via Playwright; set `TB0_UI_SCREENSHOT_DIR` to an existing folder to keep screenshots)
+- Run from source: `dev_test.bat gui`
+- Build the app and installer: `build_exe.ps1` (`-SkipInstaller` for the app only). It asks you to
+  close a TradeBot0 that runs from `dist\`; an installed copy can stay open.
+
+Running from source reads and writes the real `data/` folder. For experiments, set `TRADEBOT0_DATA_DIR` to a
+temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by themselves (`tests/conftest.py`).
+
+- Which price and news sources still answer: `.venv\Scripts\python.exe scripts\check_sources.py`
+
+## Where things are
+
+- `src/data/live_engine.py`: the arena, one step a second on its own thread; `live_strategy_runner.py`: how the bots trade in it
+- `src/data/`: prices (`ws_feed.py`, `quotes.py`), candles (`history.py`, `candles.py`), database (`persistence.py`), the saved
+  session (`session_codec.py`), backtest (`timemachine.py`)
+- `src/arena/`: exchange, accounts, risk, the user's seat (`manual_seat.py`), ranking, evolution
+- `src/competitors/`: `bots.py` (names and sizes of the five), `base.py` (orders and stops), `signals.py` (when they trade)
+- `src/intelligence/`: news feeds (`ingestion.py`), how stories are read (`stories.py`), what they mean for trading
+  (`macro_commander.py`), Gemini client, `config_manager.py` (settings and API key)
+- `src/gui/dashboard.py`: window plus `_ArenaBridgeApi`, every method JavaScript can call
+- `src/gui/view_model.py`: everything the page is told, once per second
+- `src/gui/assets/`: `app.js` (the page), `trade.js` (joining the bots, the order, how a trade is staged),
+  `app.css`, `chart.js`, `daylight.js` (where the sun stands, for the
+  background that follows it: only from the time zone, never a location); shared with the setup window: `glass.js`
+  and `glass.css` (elements, motion, controls), `picture.js` (sky, chart and glass, drawn by the graphics card)
+- `src/gui/window_cache.py`: what WebView2 compiled for the graphics card, kept between two starts
+- `installer/window/`: the setup window; `SetupWindow.cs` shows it and runs the hidden installer
+- `TradeBot0_Arena.spec` decides what is packaged, `TradeBot0.iss` how it is installed
+
+## Things that are easy to break
+
+- The bots' entry and exit rules live only in `src/competitors/signals.py`. Live trading, the
+  `--cli` backtest and evolution all call them, so change a rule there and nowhere else. Rules
+  read closed candles only (`tests/test_bots.py`).
+- Long and short share one path: `direction` is 1 or -1 everywhere. Never write a rule twice for the two sides.
+- Whoever touches seats, exchange or candles holds `engine.lock`; slow work (network, evolution, files) never does.
+  `engine.state` is built anew by `publish()` and never changed afterwards. A stopped engine is finished: its database
+  takes nothing more, so that it cannot write over the session of the one that took its place.
+- The Gemini key is stored only as `dpapi:v1:` ciphertext. Never fall back to plaintext, and
+  never let a failed decryption overwrite the stored value (`tests/test_settings.py`).
+- News and AI text is untrusted. Build elements only with `h()` from `glass.js`, which sets text as
+  text; never use `innerHTML` (`tests/test_ui_contract.py`).
+- Everything that moves on the page has a transition, changing numbers roll (`digits()`), and nothing
+  is there only for decoration. Keep it that way.
+- Options come from `choice()` and switches from `toggle()` in `glass.js`: both are clicked or dragged,
+  and snap to the nearest place. A bead or knob never leaves its track, and no bead or tag on the chart
+  covers another. `tests/test_ui_browser.py` moves every one of them to both ends.
+- Glass bends what is behind its rim, as real glass does: `bent()` in `picture.js` for panes, and the
+  same in `glass.js` for sheets and for a thumb while it is held.
+- `S.scene` (see `trade.js`) says what has the window to itself: the chart after the eye button, the clash when the
+  user joins the bots, the order next to a larger chart. Every other part goes out over the nearest side of
+  the window and comes back from there. A new part of the arena needs its own `away`, or it stays in the way.
+- The price stands between Short and Long in the order, and pressing one of them trades. The user wants no plus
+  and minus buttons there, and Return in white. The first trade is what takes the user into the ranking; Return
+  leaves all as it was. The clash plays once until the app is closed.
+- The card of the user is blurred, with Join in its middle, as long as `locked()` in `trade.js` says so: not
+  competing and nothing open. Closing without saving takes the joining back (`take_back_joining` in `dashboard.py`).
+- A card is one button: pressed anywhere it unfolds into its details and folds back when they close (`become()` in
+  `glass.js`). Its rim lights up for a moment only; no card stays lit.
+- The water below the live chart is still: the user wants no waves there. Only the opening, the first start, the
+  setup window and the sunrise of the clash have waves.
+- Gemini models are listed once, in `config_manager.py` and `MODELS` in `app.js`. The last one is the light
+  one, which answers while the chosen one has no free requests left. Check Google's list before changing them.
+- The page has to stay light: people run games and AI models next to it. Whatever moves because of new
+  prices uses `tween()`, `glide()`, `track()` or `pin` in `glass.js`, never a CSS transition of `left`,
+  `width` or colours. No `backdrop-filter` on panes that lie on the picture, and no CSS gradients
+  (`shade()` paints them once). `tests/test_ui_browser.py` counts the work.
+- Tests and experiments must not open windows in front of the user. Use a headless browser for the page
+  and `scripts/run_out_of_sight.py` for anything that opens real windows.
+- A release bumps `src/version.py`, `TradeBot0.iss` (two places), and the README installer links
+  together (`tests/test_project_files.py`), then the links on the `master` branch and the rolling GitHub release `latest`.
+- After changing `TERMS.md`, run `scripts/build_installer_assets.py`: the installer shows a
+  formatted copy (`installer/terms.rtf`). The script also draws the logo (`app_icon.ico`, `.png`), every
+  size on its own: change `logo()` there, never the files.
+- Try installer changes only with a trial build (`TestRoot` in `TradeBot0.iss`, used by
+  `tests/test_installer.py`). A normal build removes or updates the TradeBot0 installed on this PC.
+- `PRIVACY.md` and `TERMS.md` describe real behaviour. If storage, network endpoints, or
+  deletion change, update them in the same change.
+
+## Project skills
+
+These live in `.agent/skills/` and `.agents/skills/`, which Claude Code does not load by
+itself. When a task matches, read that folder's `SKILL.md` first and follow it.
+
+| Task | Skill |
+| --- | --- |
+| Scan US stocks for setups, build a watchlist | `.agent/skills/trader-scanner` |
+| Time an entry | `.agent/skills/trader-entry` |
+| Set stop and target | `.agent/skills/trader-exit` |
+| Simulate the odds of a planned trade | `.agent/skills/trader-timemachine` |
+| Size a position | `.agent/skills/trader-budget` |
+| Check an order against risk limits | `.agent/skills/trader-risk` |
+| Answer codebase questions from the knowledge graph | `.agent/skills/graphify` |
+| Design new UI | `.agent/skills/frontend-design` |
+| Polish UI that looks generic | `.agents/skills/unslop` |
+| Find an animated UI component | `.agent/skills/aimran-library` |
+| Build a product mockup or demo | `.agent/skills/stageshow` |
+| Hand work over to another agent | `.agent/skills/unified-memory` |
+
+The `trader-*` skills are standalone stock tools, separate from the app. They only write plan
+files; they never place orders.
