@@ -29,7 +29,7 @@
 .side { grid-area: side; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding-top: 84px; }
 .rail, .tools, .evo { z-index: 2; }
 /* What leaves the window for a scene is a layer of its own from the start: nothing has to be painted anew when it goes */
-:is(.rail, .tools, .evo, .controls), :is(.side, .seats) > .g, .head > .v { will-change: translate; }
+:is(.rail, .tools, .evo, .under), :is(.side, .seats) > .g, .head > .v { will-change: translate; }
 .rail { left: 16px; top: 16px; width: 76px; padding: 8px; gap: 4px; --r: 38px; }
 .tools { left: 16px; bottom: 16px; width: 76px; padding: 8px; --r: 38px; }
 /* The eye stands where it was in the column that has left */
@@ -52,6 +52,7 @@
 
 /* --- Header --- */
 .state { gap: 14px; font-size: 16px; line-height: 24px; }
+.none { display: block; line-height: 1.2; white-space: nowrap; }
 .price { margin: -.04em 0 -.09em -.06em; font-size: var(--price); font-weight: 500; letter-spacing: -.045em; }
 .facts { gap: 28px; font-size: 16px; line-height: 24px; white-space: nowrap; }
 .ba { gap: 8px; }
@@ -65,8 +66,11 @@
 
 /* --- Chart labels and controls --- */
 .controls { padding: 6px; gap: 6px; flex: none; --r: 28px; }
+.controls .sg { width: 206px; }
 .averages { height: 44px; padding: 0 16px; gap: 8px; }
 .averages i { width: 14px; height: 3px; margin-left: 4px; border-radius: 2px; }
+/* Next to an order a small window has less room for them */
+@media (max-width: 1060px) { .controls { padding: 4px; gap: 4px; } .controls .sg { width: 184px; } .controls .sg + .sg { width: 164px; } .averages { padding: 0 10px; } .averages span { display: none; } }
 .ohlc { gap: 20px; pointer-events: none; white-space: nowrap; overflow: hidden; }
 .ohlc > div { gap: 6px; }
 .ohlc > .w { width: 38px; }
@@ -273,9 +277,17 @@
 .reader .text { margin: 26px -16px 0; padding: 0 16px 32px; font-size: 18px; line-height: 29px; user-select: text; }
 .column { max-width: 660px; }
 .column p { margin-bottom: 18px; text-wrap: pretty; }
+.column .brief { font-weight: 560; }
 .text h3 { margin: 10px 0 14px; }
-.bar { overflow: hidden; }
-.bar i { position: absolute; left: -100%; width: 100%; height: 100%; background: var(--accent); }
+.bar { margin-top: 10px; overflow: hidden; }
+.bar i { position: absolute; left: -100%; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); }
+/* While an article opens (see unroll in app.js) it is clear down to its edge, which fades out */
+.flow { position: relative; }
+.opening { mask: var(--solid) top / 100% calc(var(--open) - 84px) no-repeat, var(--fade) 0 calc(var(--open) - 84px) / 100% 84px no-repeat; }
+.after { position: relative; }
+.writing { margin-bottom: 18px; animation: fade-in .28s .14s ease-out backwards; }
+/* What leaves makes room at once, so that the rest can glide there */
+:is(.flow, .writing).bye { position: absolute; left: 0; right: 0; }
 .hint { margin-bottom: 18px; gap: 16px; font-size: 16px; line-height: 24px; }
 .hint .small { height: 40px; font-size: 15px; }
 .act { gap: 14px; font-size: 16px; line-height: 24px; }
@@ -331,7 +343,7 @@
 .link { display: flex; align-items: center; gap: 6px; }
 .keyrow { gap: 8px; margin: 12px 0 0; }
 .keyrow input { flex: 1; min-width: 0; height: 44px; padding: 0 20px; font-size: 15px; }
-.says { min-height: 44px; gap: 12px; padding-left: 4px; }
+.says { min-height: 44px; gap: 12px; padding-left: 4px; text-wrap: balance; }
 .model { height: 44px; padding: 0 16px; border-radius: 16px; font-size: 15px; }
 .skies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .skies button { display: flex; flex-direction: column; padding: 6px 6px 14px; text-align: left; border-radius: 22px; background-color: var(--well); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); transition: box-shadow .28s; }
@@ -369,3 +381,9 @@ kbd { min-width: 24px; padding: 3px 8px; border-radius: 8px; font: inherit; font
 @media (max-width: 1100px) { .first { padding: 26px 20px 18px; } .skies { gap: 8px; } .skies span { padding: 0 6px; } .skies .sample { height: 80px; } }
 .cta { width: 100%; height: 60px; font-size: 19px; font-weight: 600; }
 .first .last { height: 50px; margin-top: 8px; }
+
+/* --- Another language: the whole page fades over into it --- */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .36s; }
+
+/* --- Chinese: its signs are square and must not be pushed together --- */
+:is(.none, .place .big, .shout, .newshead h1, .reader h2, .direction .title, .words h1):lang(zh) { letter-spacing: 0; }

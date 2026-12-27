@@ -80,7 +80,7 @@ def test_setup_window_is_told_everything_it_asks_for():
     window = ROOT / "installer/window"
     page = set(re.findall(r"SETUP\.(\w+)", (window / "setup.js").read_text(encoding="utf-8")))
     host = set(re.findall(r'info\["(\w+)"\]', (window / "SetupWindow.cs").read_text(encoding="utf-8")))
-    assert page - {"termsText"} <= told  # the window adds the text of the terms itself
+    assert page - {"TERMS", "language"} <= told  # the window adds the texts of the terms and the language of the app itself
     assert host <= told
     assert told <= page | host
 
@@ -140,7 +140,8 @@ def machine(setup_exe):
             time.sleep(0.1)
         return code
 
-    data.mkdir(exist_ok=True)
+    shutil.rmtree(data, ignore_errors=True)
+    data.mkdir()
     (data / "arena.db").write_text("history")
     _delete_key(TEST_KEY)
     yield type("Machine", (), dict(app=app, data=data, root=root, install=staticmethod(install), uninstall=staticmethod(uninstall)))
@@ -274,7 +275,7 @@ def _window(program: Path, *arguments: str):
             page.on("pageerror", lambda error: problems.append(str(error)))
             yield page
             assert not problems
-            page.get_by_role("button", name="Close", exact=True).last.click()
+            page.get_by_role("button", name=re.compile("^(Close|關閉|关闭)$")).last.click()
         process.wait(timeout=20)
     finally:
         if process.poll() is None:
@@ -291,34 +292,39 @@ def test_install_update_and_remove_through_the_window(machine):
 
     setup = machine.root / "setup.exe"
     with _window(setup, f"/DIR={machine.app}") as page:
-        assert _button(page, "Install").is_disabled()  # until the terms are accepted
-        _button(page, "Read").click()
-        page.get_by_text("Simulation Only").wait_for()
-        _button(page, "Accept").click()
-        page.get_by_role("switch", name="Desktop shortcut").click()
-        _button(page, "Delete").click()
-        _button(page, "Install").click()
-        _button(page, "Open TradeBot0").wait_for()
+        _button(page, "繁體中文").click()
+        assert _button(page, "安裝").is_disabled()  # until the terms are accepted
+        _button(page, "閱讀").click()
+        page.get_by_text("只有模擬，沒有真實資金").wait_for()
+        _button(page, "接受").click()
+        page.get_by_role("switch", name="桌面捷徑").click()
+        _button(page, "刪除").click()
+        _button(page, "安裝").click()
+        _button(page, "開啟 TradeBot0").wait_for()
     assert (machine.app / "TradeBot0_Arena.exe").exists()
+    note = machine.app / "setup/language.txt"
+    assert note.read_text(encoding="utf-8") == "zh-Hant"  # the app takes it over from here
     assert _registry(TEST_KEY, "Inno Setup: Deselected Tasks") == "desktopicon"
     assert not (machine.data / "arena.db").exists()
 
-    machine.data.mkdir(exist_ok=True)
+    (machine.data / "data").mkdir(parents=True, exist_ok=True)
+    (machine.data / "data/system_config.json").write_text('{"look": {"language": "en", "sky": "dark"}}', encoding="utf-8")  # changed in the app since then
     (machine.data / "arena.db").write_text("new history")
     kernel32 = ctypes.WinDLL("kernel32")
     kernel32.CreateMutexW.restype = ctypes.c_void_p
     running = kernel32.CreateMutexW(None, False, "TradeBot0.InstallerTest.Running")
-    with _window(setup) as page:  # finds the folder by itself
+    with _window(setup) as page:  # finds the folder and the language by itself
         _button(page, "Install again").click()
         page.get_by_text("TradeBot0 is still open").wait_for()
         kernel32.CloseHandle(ctypes.c_void_p(running))  # goes on as soon as the app is closed
         _button(page, "Open TradeBot0").wait_for()
     assert _registry(TEST_KEY, "Inno Setup: Deselected Tasks") == "desktopicon"
-    assert (machine.data / "arena.db").read_text() == "new history"
+    assert (machine.data / "arena.db").read_text() == "new history" and note.read_text(encoding="utf-8") == "en"
 
+    (machine.data / "data/system_config.json").write_text('{"look": {"language": "zh-Hans"}}', encoding="utf-8")
     with _window(machine.app / "unins000.exe") as page:
-        _button(page, "Remove TradeBot0").click()
-        page.get_by_text("Kept for the next install").wait_for()
+        _button(page, "移除 TradeBot0").click()
+        page.get_by_text("留到下次安装").wait_for()
     assert not machine.app.exists()
     assert (machine.data / "arena.db").exists()
     copy = Path(os.environ["TEMP"]) / "TradeBot0 Installer Test Setup"
@@ -333,14 +339,16 @@ def test_install_update_and_remove_through_the_window(machine):
 def test_window_replaces_the_old_version_or_changes_nothing(machine):
     _register_old_version(machine, "exit /b 1\n")
     with _window(machine.root / "setup.exe", f"/DIR={machine.app}") as page:
+        _button(page, "English").click()  # the old version knew no other language, so this is asked first
         page.get_by_text("Windows asks once").wait_for()
+        assert page.get_by_text("Gemini key and shortcuts").is_visible()  # it moves from Program Files to the user's own folder
         _button(page, "Update").click()
         page.get_by_text("Nothing was changed").wait_for()
         assert not (machine.app / "TradeBot0_Arena.exe").exists()
-        # This time the permission is given.
+        # This time the permission is given. The old version is gone when its files are, even if its remover seems to run on.
         remover = machine.root / "old uninstaller.cmd"
-        remover.write_text(f'@reg delete "HKCU\\{LEGACY_KEY}" /f >nul\n@del "%~f0"\n', encoding="ascii")
+        remover.write_text(f'@(reg delete "HKCU\\{LEGACY_KEY}" /f >nul & del "%~f0" & ping -n 60 127.0.0.1 >nul)\n', encoding="ascii")
         _button(page, "Try again").click()
-        _button(page, "Open TradeBot0").wait_for()
+        _button(page, "Open TradeBot0").wait_for(timeout=25_000)
     assert (machine.app / "TradeBot0_Arena.exe").exists()
     assert _registry(TEST_KEY, "Inno Setup: Deselected Tasks") == "desktopicon"  # as the old version had it

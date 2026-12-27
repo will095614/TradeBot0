@@ -16,7 +16,7 @@ import webbrowser
 from src import paths
 from src.data.live_engine import LiveArenaEngine
 from src.gui.window_cache import WindowCache
-from src.intelligence.config_manager import ALLOWED_GEMINI_MODELS, ConfigManager
+from src.intelligence.config_manager import ALLOWED_GEMINI_MODELS, LANGUAGES, ConfigManager
 from src.intelligence.gemini_client import GeminiClient
 from src.logging_setup import LOG_FILENAME, configure_logging
 from src.paths import log_dir as get_log_dir
@@ -139,12 +139,12 @@ class _ArenaBridgeApi:
     def close_position(self, percent: Any = 100) -> Dict[str, Any]:
         return self._by_hand("close", percent=percent)
 
-    def export_trade_journal(self) -> Dict[str, Any]:
-        """Saves every trade there ever was as a CSV file, where the user wants it."""
+    def export_trade_journal(self, kind: str = "CSV files") -> Dict[str, Any]:
+        """Saves every trade there ever was as a CSV file, where the user wants it. kind: what such files are called."""
         import webview
 
         name = f"tradebot0_trades_{time.strftime('%Y%m%d_%H%M%S')}.csv"
-        chosen = self._dashboard.window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=("CSV files (*.csv)",))
+        chosen = self._dashboard.window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=(f"{kind} (*.csv)",))
         if not chosen:
             return {"ok": False, "cancelled": True}
         target = Path(chosen if isinstance(chosen, str) else chosen[0])
@@ -187,8 +187,12 @@ class _ArenaBridgeApi:
         }
 
     def save_look(self, changes: Dict[str, Any]) -> Dict[str, Any]:
-        """Keeps the user's display choices for the next start."""
-        return {"ok": self._dashboard.config_manager.save_look(changes)}
+        """Keeps the user's display choices for the next start. The news go on in the language that was chosen."""
+        config = self._dashboard.config_manager
+        saved, language = config.save_look(changes), config.get_look()["language"]
+        if language != self._engine.macro_commander.language:
+            self._engine.speak(language)
+        return {"ok": saved}
 
     def save_key(self, key: str) -> Dict[str, Any]:
         """Asks Google whether a key works. Only then it is encrypted, stored and used."""
@@ -251,11 +255,13 @@ class _ArenaBridgeApi:
             "message": f"Could not delete: {', '.join(left)}.{key} Close any program that uses these files, then try again.",
         }
 
-    def get_legal_doc(self, name: str) -> Dict[str, Any]:
-        """The privacy policy, the terms or the licences, as they ship with the app."""
+    def get_legal_doc(self, name: str, language: str = "en") -> Dict[str, Any]:
+        """The privacy policy, the terms or the licences, as they ship with the app, in this language if they are there."""
         if name not in DOCS:
             return {"ok": False, "error": f"Unknown document: {name}"}
-        return {"ok": True, "content": paths.bundled(DOCS[name]).read_text(encoding="utf-8")}
+        original = paths.bundled(DOCS[name])
+        translated = paths.bundled("translations", f"{original.stem}.{language}.md") if language in LANGUAGES else original
+        return {"ok": True, "content": (translated if translated.is_file() else original).read_text(encoding="utf-8")}
 
     def open_external_url(self, url: str) -> Dict[str, Any]:
         return {"ok": url in LINKS and webbrowser.open(url)}
@@ -296,6 +302,7 @@ class ArenaDashboard:
 
     def __init__(self) -> None:
         self.config_manager = ConfigManager()
+        self._take_over_language()
         self.engine = self._new_engine()
         self.window: Any = None
         self.window_cache = WindowCache(paths.window_cache_dir())
@@ -309,7 +316,18 @@ class ArenaDashboard:
         config = self.config_manager
         engine = LiveArenaEngine(client=GeminiClient(config.get_gemini_api_key(), config.get_gemini_model()))
         engine.preload_intel_articles = config.get_preload_intel_articles()
+        engine.macro_commander.speak(config.get_look()["language"])
         return engine
+
+    def _take_over_language(self) -> None:
+        """The setup window leaves a note with the language that was chosen there. It counts once: later on, Settings decides."""
+        note = paths.setup_language()
+        if note is not None and note.is_file():
+            try:
+                self.config_manager.save_look({"language": note.read_text(encoding="utf-8").strip()})
+                note.unlink()
+            except (OSError, ValueError) as e:
+                logger.warning("The language chosen in the setup window was not taken over: %s", type(e).__name__)
 
     def start_engine_if_needed(self) -> None:
         if not self.engine.running:

@@ -47,6 +47,11 @@ def window_cache_dir() -> Path | None:
     return Path(base) / "TradeBot0" / "window" if sys.platform == "win32" and installed() and base else None
 
 
+def setup_language() -> Path | None:
+    """The note with the language that was chosen in the setup window. None when run from source."""
+    return Path(sys.executable).parent / "setup" / "language.txt" if installed() else None
+
+
 def bundled(*parts: str) -> Path:
     """A file that ships with the app."""
     return Path(getattr(sys, "_MEIPASS", PROJECT)).joinpath(*parts)

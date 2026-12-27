@@ -19,6 +19,7 @@ datas = [
     ('PRIVACY.md', '.'),
     ('TERMS.md', '.'),
     ('THIRD_PARTY_LICENSES.md', '.'),
+    ('translations', 'translations'),
 ]
 binaries = []
 hiddenimports = ['clr']

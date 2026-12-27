@@ -292,7 +292,7 @@ class LiveArenaEngine(LiveTradingMixin):
                 elif action == "cancel":
                     you.cancel(self.broker)
                 else:
-                    raise OrderRefused("Unknown action")
+                    raise OrderRefused(f"Unknown action: {action}")
             except OrderRefused as refused:
                 return {"ok": False, "error": str(refused)}
             if fill is not None:
@@ -395,6 +395,17 @@ class LiveArenaEngine(LiveTradingMixin):
             self.publish()
 
         return self._begin("news", work)
+
+    def speak(self, language: str) -> None:
+        """Tells the news in another language from now on, and has those on the page read again in it."""
+
+        def work() -> None:
+            self.macro_commander.retell(self._stop_event.is_set)
+            self.publish()
+
+        if self.macro_commander.speak(language):
+            self._begin("words", work)
+        self.publish()
 
     def update_gemini_api_key(self, api_key: Optional[str]) -> None:
         """Uses another key from now on. An empty one switches Gemini off."""

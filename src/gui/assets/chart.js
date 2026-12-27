@@ -107,9 +107,11 @@ const chart = (() => {
   /* The levels of the chosen seat and what is written next to each */
   const levelsOf = (seat, at, frame) => [[seat.waiting ? 'Limit' : 'Entry', seat.entry], ['Stop', seat.stop], ['Target', seat.target]].map(([name, v]) => {
     if (!v) return null;
-    const own = at(v), Y = clampY(own, frame), off = own > Y + 1 ? ', below view' : own < Y - 1 ? ', above view' : '';
-    return { v, y: Y, text: `${name} ${number(v)}${off}` };
+    const own = at(v), Y = clampY(own, frame), text = `${tr(name)} ${number(v)}`;
+    return { v, y: Y, text: own > Y + 1 ? tr('{0}, below view', text) : own < Y - 1 ? tr('{0}, above view', text) : text };
   });
+  /* About how wide a tag is. A Chinese sign takes the room of two letters. */
+  const tagWidth = (text) => 20 + [...text].reduce((sum, c) => sum + (c > '\u2e80' ? 14.4 : 7.6), 0);
   /* Beads of trades that would cover each other stand side by side: the newest keeps its place, older ones
    * are moved aside. The tags of the chosen seat end before any bead in their way. */
   function sideBySide(g) {
@@ -122,7 +124,7 @@ const chart = (() => {
     });
     if (input.seat) {
       const tags = levelsOf(input.seat, g.y, box), ys = apart(tags.map((tag) => tag && tag.y), 28, box), own = at(input.seat.at), start = own + (to['aside ' + input.seat.id] || 0);
-      tags.forEach((tag, i) => { if (tag) to['tag' + i] = beads.toSorted((a, b) => b.x - a.x).reduce((end, bead) => bead.id !== input.seat.id && Math.abs(bead.y - ys[i]) < 31 && bead.x - 18 < end && bead.x + 18 > end - tag.text.length * 7.6 - 20 ? bead.x - 24 : end, start - 24) - own; });
+      tags.forEach((tag, i) => { if (tag) to['tag' + i] = beads.toSorted((a, b) => b.x - a.x).reduce((end, bead) => bead.id !== input.seat.id && Math.abs(bead.y - ys[i]) < 31 && bead.x - 18 < end && bead.x + 18 > end - tagWidth(tag.text) ? bead.x - 24 : end, start - 24) - own; });
     }
     return to;
   }
@@ -265,7 +267,7 @@ const chart = (() => {
     /* What the mountains are, written where no candle is in the way */
     const open = (X, Y) => !(line && X + 106 > x(line.at) && [line.entry, line.stop, line.target].some((v) => v && Math.abs(clampY(y(v)) - Y) < 20)) && !bars.some((b, i) => xs[i] > X - 14 && xs[i] < X + 106 && y(b.h) < Y + 18 && y(b.l) > Y - 18);
     const spot = mountains && [[0.12, 0.3], [0.45, 0.3], [0.7, 0.3], [0.12, 0.36], [0.45, 0.36]].map(([across, down]) => [box.left + (right - box.left) * across, H * down]).find(([X, Y]) => Y > box.top - 10 && open(X, Y));
-    if (spot) pen.write('Last 24 hours', ...spot, TEXT, 0.86 * D.words, 500);
+    if (spot) pen.write(tr('Last 24 hours'), ...spot, TEXT, 0.86 * D.words, 500);
     const every = TIME_GRID[input.minutes], zone = new Date().getTimezoneOffset() * 60;
     if (D.clock > 0.01) bars.forEach((b, i) => { if ((b.t - zone) % every < 60 * input.minutes && xs[i] > D.timesFrom && xs[i] < right - 10) pen.write(clock(b.t), xs[i] - 18, D.times, TEXT, D.clock * D.words * Math.min(1, (xs[i] - D.timesFrom) / 40), 500); });
     labels.forEach(([text, end, Y, color, alpha]) => { const w = pen.width(text, 600) + 20; pill(text, Math.max(box.left - 8, end - w), Y, color, alpha, 600, w); });

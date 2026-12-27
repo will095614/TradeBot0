@@ -1,6 +1,6 @@
 # TradeBot0 for Windows — ETH/USD Multi-Strategy Simulated Trading System
 
-TradeBot0 for Windows is a simulated trading app that runs on your own Windows computer. Five trading bots with $100,000 of virtual money each trade ETH/USD side by side, and you can take the sixth seat and trade against them by hand. Virtual orders are matched against live market prices, and the bots tune their own settings over time. A built-in AI reads the news and judges market direction, filtering out trade signals that go against the trend.
+TradeBot0 for Windows is a simulated trading app that runs on your own Windows computer. Five trading bots with $100,000 of virtual money each trade ETH/USD side by side, and you can take the sixth seat and trade against them by hand. Virtual orders are matched against live market prices, and the bots tune their own settings over time. A built-in AI reads the news and judges market direction, filtering out trade signals that go against the trend. The app speaks English, Traditional Chinese, and Simplified Chinese.
 
 > This is a simulation tool. It does not connect to any real exchange account and never executes real-money trades.
 
@@ -10,10 +10,11 @@ TradeBot0 for Windows is a simulated trading app that runs on your own Windows c
 
 ### 1. Using the Installer (Most Users)
 
-1. Download [TradeBot0Setup-V4.0.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.0.0.exe) and run the installer.
+1. Download [TradeBot0Setup-V4.1.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.1.0.exe) and run the installer.
 2. The installer is not commercially code-signed, so Windows SmartScreen may show a prompt. Click "More info" and choose "Run anyway" to continue.
-3. TradeBot0 installs for your Windows account only, without administrator rights. If version 3.4.0 or older is installed, Windows asks once for permission to remove it. Your settings and trading history are kept.
+3. Choose a language, then install. TradeBot0 installs for your Windows account only, without administrator rights. If version 3.4.0 or older is installed, Windows asks once for permission to remove it. Your settings and trading history are kept.
 4. The first start asks two things: whether you want to add a Google Gemini API key (free tier available, subject to Google's terms; **Go on without a key** runs the bots on prices alone), and which background it should have: light, dark, or one that follows sunrise and sunset.
+5. You can change the language at any time in **Settings → Language**.
 
 ### 2. Running from Source (Developers)
 
@@ -48,14 +49,14 @@ TradeBot0's built-in AI reads market news and judges market direction for you.
 
 ### What It Does
 
-- **News summaries**: Collects market news from multiple public sources and condenses it into concise English summaries.
+- **News summaries**: Collects market news from multiple public sources and condenses it into concise summaries in the language you chose.
 - **Market direction**: Analyzes news and market events to judge whether the market favors going long, going short, or staying out. Entry signals that disagree with the AI's direction are blocked outright, and position sizes are adjusted to current conditions.
-- **News page**: Every story with its lean and urgency. Open one to read the full article Gemini writes about it, and what the bots did since.
+- **News page**: Every story with its lean and urgency. Open one to read the full article while Gemini writes it, and what the bots did since.
 
 ### It Works Without an API Key Too
 
 - **Your key stays on your computer**: The API key you enter is stored locally only. It is never uploaded and never written into the project files.
-- **Trading continues while the AI is on standby**: Without an API key, the AI intelligence features go on standby and trading continues as usual, driven by technical indicators and risk rules.
+- **Trading continues while the AI is on standby**: Without an API key, the AI intelligence features go on standby and trading continues as usual, driven by technical indicators and risk rules. Headlines then stay in English, whatever language the app speaks.
 
 ---
 
@@ -77,7 +78,7 @@ ATR is the average size of recent candles. The bots decide only when one of thes
 
 You start with the same $100,000 and trade by the same rules: 0.05% fee, the same slippage, at most 70% of your equity in one position, leverage up to 3x, and trading stops after a 15% loss.
 
-- **Orders**: Choose size, leverage, stop loss and take profit, then press **Short** or **Long** next to the price. Type a price of your own, or drag it on the chart, and the order waits there as a limit order. **Return** leaves without trading.
+- **Orders**: Choose size, leverage, stop loss and take profit, then press **Short** or **Long** next to the price. Type a price of your own, or drag it on the chart, and the order waits there as a limit order. **Return** leaves without trading. Below the chart you can change the length of the candles, and whether the scale follows the candles or makes room for your stop and target.
 - **Open position**: Move or remove its stop and target, close 25%, 50%, or all of it.
 - **Join**: Your card is covered until you press it. The first trade then takes you into the contest with the bots and gives you a place in the ranking. Untick **Compete** to leave again. If you close TradeBot0 without saving, joining is taken back together with your trades.
 
@@ -117,8 +118,9 @@ Before a trade signal reaches the matching engine, it passes through these filte
 - `src/competitors/`: The five bots (`bots.py`, `base.py`), and `signals.py` with the trading rules that live trading, backtests, and evolution share.
 - `src/data/`: The live engine (`live_engine.py`) and its trading (`live_strategy_runner.py`), prices (`ws_feed.py`, `quotes.py`), past and running candles (`history.py`, `candles.py`), the database (`persistence.py`, `session_codec.py`), and backtests (`timemachine.py`).
 - `src/intelligence/`: News feeds (`ingestion.py`), reading and writing about them (`stories.py`), the market direction (`macro_commander.py`), the Google Gemini client (`gemini_client.py`), and settings (`config_manager.py`).
-- `src/gui/`: The window (`dashboard.py`), what the page is told (`view_model.py`), and the page in `assets/`: `app.js` (what is shown), `trade.js` (trading by hand), `chart.js` (the chart), `picture.js` (sky, sea, and glass, drawn by the graphics card), `glass.js` (elements and motion), and their style sheets.
-- `installer/window/`: The setup window that installs, updates, and removes TradeBot0. It shares `picture.js` and `glass.js` with the app.
+- `src/gui/`: The window (`dashboard.py`), what the page is told (`view_model.py`), and the page in `assets/`: `app.js` (what is shown), `trade.js` (trading by hand), `chart.js` (the chart), `picture.js` (sky, sea, and glass, drawn by the graphics card), `glass.js` (elements and motion), `words.js` (every text in three languages), and their style sheets.
+- `installer/window/`: The setup window that installs, updates, and removes TradeBot0. It shares `picture.js`, `glass.js`, and `words.js` with the app.
+- `translations/`: The privacy policy and the terms in Traditional and Simplified Chinese. The English versions count.
 - `scripts/`: Tools for development: pictures and texts of the installer, a check of all price and news sources, and a way to run windows out of sight.
 - `tests/`: Tests of the trading, the data, the page in a real browser, and the installer.
 
@@ -148,4 +150,4 @@ Before a trade signal reaches the matching engine, it passes through these filte
 
 ## Download
 
-[TradeBot0Setup-V4.0.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.0.0.exe) (single download link on GitHub Releases).
+[TradeBot0Setup-V4.1.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.1.0.exe) (single download link on GitHub Releases).

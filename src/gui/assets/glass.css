@@ -6,10 +6,17 @@
 :root {
   --up: #7CE7C3; --down: #FFAB8C; --text: #F4F9FA; --muted: rgba(236,245,248,.86); --accent: #8FE6D0;
   --ink: #0B2430; --well: rgba(4,16,24,.28); --ease: cubic-bezier(.22,1,.36,1); --move: .42s;
+  --font: 'Instrument Sans', 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
 }
+/* Chinese signs come from Windows: the fonts with every weight where they are there, else the ones every Windows has.
+   Between them and Latin letters stays a little room. */
+:lang(zh) { text-autospace: normal; }
+[lang] { font-family: var(--font); }
+:is(:root, [lang]):lang(zh-Hant) { --font: 'Instrument Sans', 'Noto Sans TC', 'Microsoft JhengHei UI', sans-serif; }
+:is(:root, [lang]):lang(zh-Hans) { --font: 'Instrument Sans', 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #22364A; user-select: none; cursor: default; }
-body { color: var(--text); font: 400 14px/20px 'Instrument Sans', 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; word-spacing: .09em; -webkit-font-smoothing: antialiased; }
+body { color: var(--text); font: 400 14px/20px var(--font); font-variant-numeric: tabular-nums; word-spacing: .09em; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4, p, dl, dd { margin: 0; }
 h1, h2, h3, h4 { font-weight: 600; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }

@@ -18,8 +18,9 @@ function scene(name, more, ms = 640, shape_) {
   set({ scene: name, hover: null, dragging: '', ...(name && { shrink: null }), ...more });
   if (!name && !S.toast) nextToast(); // what happened meanwhile
 }
-const onStage = () => ['rush', 'clash', 'order', 'sent'].includes(S.scene);
-const staged = () => ['rush', 'clash', 'sent', 'home'].includes(S.scene); // plays by itself
+const joining = () => S.scene === 'rush' || S.scene === 'clash', ordering = () => S.scene === 'order' || S.scene === 'sent';
+const onStage = () => joining() || ordering();
+const staged = () => joining() || S.scene === 'sent' || S.scene === 'home'; // plays by itself
 /* The arena comes back. shrink: the pane that turns into the card of the user */
 function home(ms = 900, wait = 260, shape_, shrink = null) {
   scene('home', { ticket: null, typing: null, said: '', first: false, won: false, shrink }, ms, shape_);
@@ -30,28 +31,29 @@ function back() { const panel = document.querySelector('.order'); home(1000, 440
 /* A click or a key takes the short way. The second half of a double click does not. */
 function skip() {
   if (performance.now() - began < 500) return;
-  if (S.scene === 'rush' || S.scene === 'clash') enter();
+  if (joining()) enter();
   else { land(); home(640, 0); }
 }
 
 /* --- Joining the bots ---------------------------------------------------------------------- */
 
-/* The arena leaves, and the first time since the start two panes of glass race toward each other. Where they meet, light breaks out and a wave runs through
- * the picture, all of it slower than life. Then the candles come from the left and the order from the right: the first trade is what
- * takes the user into the ranking. Who holds something already is in with the clash, and finds the position there. */
+/* The first time since the start the arena leaves, and two panes of glass race toward each other. Where they meet, light breaks out and a
+ * wave runs through the picture, all of it slower than life. Then the candles come from the left and the order from the right: the first
+ * trade is what takes the user into the ranking. Who holds something already is in with the clash, and finds the position there.
+ * Later the card simply grows into the order, as Return shrinks it back. */
 const TOUCH_MS = 1100, STAY_MS = 2600, SLOW = 0.5;
-const WON = ['You\u2019re in', 'Six seats, one market. May the best trader win.'];
+const WON = ['You\u2019re in', 'Six seats, one market. May the best trader win.'], MOVE = ['Your move', 'Open your first trade to take the sixth seat.'];
 let clashed = 0, battled = false;
 
 /* The seat of the user is covered until the user joins the bots. Who left them with something open keeps it in hand. */
 const locked = () => !S.look.compete && !D.you.side && !D.you.order;
 function join() {
   if (S.look.compete || S.scene && S.scene !== 'alone') return;
-  const can = !D.you.stopped && D.quote.price > 0;
-  Object.assign(S, { view: 'arena', open: '', side: false, seat: 'you', typing: null, said: '', battle: !battled, first: can && !D.you.side && !D.you.order, ticket: can ? ticketNow() : null });
+  const ticket = !D.you.stopped && D.quote.price > 0 ? ticketNow() : null, first = !!ticket && !D.you.side && !D.you.order;
+  if (battled) { if (!first) look({ compete: true }); return ticket && grow({ ticket, first }); }
+  Object.assign(S, { view: 'arena', open: '', side: false, seat: 'you', typing: null, said: '', first, ticket });
   if (calm() || !chart.ready) return enter();
   scene('rush', {}, 800);
-  if (battled) cue(620, enter);
 }
 /* The light starts when the panes really touch, however late the browser began to move them */
 const touch = (e) => { if (e.animationName === 'rush' && S.scene === 'rush') cue(TOUCH_MS, () => { clashed = performance.now(); scene('clash', {}, 1300); cue(STAY_MS, enter); }); };
@@ -61,12 +63,12 @@ function enter() {
   if (S.ticket) scene('order', { grow: [orderWidth() + 60, 0, 0, 1100] }, 1100); else home(1100, 420);
 }
 
-const cry = ([title, text], where, style) => h('div.a.v.c.cry', { key: title, class: 'a v c cry ' + where, role: 'status', leave: true, style }, h('div.shout', null, title), h('p.m', null, text));
+const cry = ([title, text], where, style) => h('div.a.v.c.cry', { key: title, class: 'a v c cry ' + where, role: 'status', leave: true, style }, h('div.shout', null, tr(title)), h('p.m', null, tr(text)));
 function plates() {
   const five = ranked().filter((r) => r.id !== 'you'), large = Math.round(Math.min(60, innerWidth * 0.042)), money = (row) => '$' + num(row.equity, 0);
-  return [cry(S.first ? ['Your move', 'Open your first trade to take the sixth seat.'] : WON, 'middle'),
-    pane('div.a.v.c.plate.five', GLASS.plate, { key: 'five', leave: [-innerWidth * 0.7, 0], onanimationstart: touch }, h('div.r.row5', null, five.map((r, i) => h('span.pop', { key: r.id, style: `--i:${i}` }, bead(SEATS[r.id], large)))), h('div.h1', null, 'Five bots'), h('div.m', null, `${SEATS[five[0].id].name} leads with ${money(five[0])}`)),
-    pane('div.a.v.c.plate.one', GLASS.plate, { key: 'one', leave: [innerWidth * 0.7, 0] }, h('span.pop', { style: '--i:2' }, bead(SEATS.you, large)), h('div.h1', null, 'You'), h('div.m', null, `Start with ${money(D.you)}`))];
+  return [cry(S.first ? MOVE : WON, 'middle'),
+    pane('div.a.v.c.plate.five', GLASS.plate, { key: 'five', leave: [-innerWidth * 0.7, 0], onanimationstart: touch }, h('div.r.row5', null, five.map((r, i) => h('span.pop', { key: r.id, style: `--i:${i}` }, bead(r.id, large)))), h('div.h1', null, tr('Five bots')), h('div.m', null, tr('{0} leads with {1}', nameOf(five[0].id), money(five[0])))),
+    pane('div.a.v.c.plate.one', GLASS.plate, { key: 'one', leave: [innerWidth * 0.7, 0] }, h('span.pop', { style: '--i:2' }, bead('you', large)), h('div.h1', null, tr('You')), h('div.m', null, tr('Start with {0}', money(D.you))))];
 }
 
 /* The same numbers every time, from 0 to 1, that look like chance */
@@ -174,12 +176,15 @@ function ticketNow(side) {
   const away = (level) => level ? Math.abs(level / order.price - 1) * 100 : 0;
   return { ...draft(order.side), limit: order.price, share: 0, qty: order.qty, leverage: order.leverage, stop: away(order.stop_loss), target: away(order.take_profit) };
 }
-/* The card grows into the order */
+/* The card grows into the order while the other parts leave: the way of Return, backwards */
+function grow(more) {
+  const card = document.querySelector('.seat.you');
+  scene('order', { grow: card && !S.scene && !calm() ? shape(card) : [orderWidth() + 60, 0], view: 'arena', open: '', side: false, seat: 'you', typing: null, said: '', ...more }, 1000, swing);
+}
 function newOrder(side) {
   if (!D.quote.price || D.you.stopped || onStage()) return;
   if (locked()) return join();
-  const card = document.querySelector('.seat.you');
-  scene('order', { grow: card && !S.scene && !calm() ? shape(card) : [orderWidth() + 60, 0], ticket: ticketNow(side), first: false, view: 'arena', open: '', side: false, seat: 'you', typing: null, said: '' });
+  grow({ ticket: ticketNow(side), first: false });
 }
 const change = (more) => set({ ticket: { ...S.ticket, ...more }, said: '' });
 
@@ -187,25 +192,24 @@ const change = (more) => set({ ticket: { ...S.ticket, ...more }, said: '' });
 async function trade(name, args, after) {
   if (S.busy) return;
   set({ busy: name });
-  const answer = await call(name, ...args) || { ok: false, error: 'TradeBot0 did not answer. Try again' };
+  const answer = await call(name, ...args) || SILENT;
   S.busy = '';
-  if (!answer.ok) { if (S.scene === 'order') set({ said: answer.error }); else say('you', 'Nothing was changed', answer.error); return; }
+  if (!answer.ok) { if (S.scene === 'order') set({ said: answer.error }); else say('you', tr('Nothing was changed'), heard(answer.error)); return; }
   accept(answer.state);
   if (after) after();
 }
-const cancelOrder = () => trade('cancel_order', [], () => say('you', 'You cancelled the limit order', 'Nothing was traded'));
+const cancelOrder = () => trade('cancel_order', [], () => say('you', tr('You cancelled the limit order'), tr('Nothing was traded')));
 const closePosition = (part) => trade('close_position', [part]);
 
-/* What the order comes to if it goes this way */
+/* What the order comes to if it goes this way. wrong: what speaks against it, in the words Python would use. */
 function reckon(side = S.ticket.side) {
   const t = S.ticket, you = D.you, { held } = t, way = held || side || 1, price = D.quote.price;
   const entry = held ? you.entry_price : t.limit || priceFor(side), qty = held ? you.qty : t.share ? Math.floor(you.equity * t.share / entry) / 100 : t.qty, value = qty * entry;
   const level = (name, sign_) => !t[name] || held ? t[name] : half(entry * (1 + sign_ * way * t[name] / 100)), stop = level('stop', -1), target = level('target', 1);
   const wrong = held ? stop && (stop - price) * held >= 0 ? `The stop has to be ${held > 0 ? 'below' : 'above'} the price now` : target && (target - price) * held <= 0 ? `The target has to be ${held > 0 ? 'above' : 'below'} the price now` : ''
-    : !(qty >= 0.0001) ? 'Enter a size above zero' : value > you.equity * CAP / 100 * 1.005 ? 'One position can hold 70% of your equity at most' : '';
+    : !(qty >= 0.0001) ? 'Enter a size above zero' : value > you.equity * CAP / 100 * 1.005 ? `One position can hold ${CAP}% of your equity at most` : '';
   return { t, side, held, entry, qty, value, stop, target, wrong, result: (at) => (at - entry) * qty * way - (entry + at) * qty * FEE };
 }
-
 /* Off it goes. A limit order waits on the chart until its price comes; one whose price is there already goes at once. */
 function send(side, e) {
   if (S.ticket.limit && (S.ticket.limit - D.quote.price) * side >= 0) S.ticket = { ...S.ticket, limit: 0 };
@@ -213,7 +217,7 @@ function send(side, e) {
   trade('place_order', [{ side, qty, leverage: t.leverage, limit: t.limit || null, stop: stop || null, target: target || null }], () => {
     const waits = !!D.you.order;
     if (first) look({ compete: true });
-    if (waits) say('you', 'Your limit order is waiting', `${capital(way(side))} ${eth(qty)} at ${num(t.limit)}`);
+    if (waits) say('you', tr('Your limit order is waiting'), tr(side > 0 ? 'Long {0} at {1}' : 'Short {0} at {1}', eth(qty), num(t.limit)));
     scene('sent');
     launch('you', { side, from, value, waits, to: () => waits ? [chart.price[0] + 14, chart.level(t.limit)] : chart.price }, () => { if (S.scene === 'sent') { set({ won: first }); cue(first ? 2600 : 1300, () => home(1700, 1150, swing)); } });
   });
@@ -232,58 +236,59 @@ function typed(label, name, value, put, { places = 2, unit = '', step = 0.5, ...
 const labelled = (title, text, color) => h('div', null, h('div.h3', null, title), h('div.m.s', color && { style: 'color:' + color }, text));
 
 function orderPanel() {
-  const r = reckon(), you = D.you, title = r.held ? 'Your position' : you.order ? 'Your limit order' : S.first ? 'Your first trade' : 'New order';
+  const r = reckon(), you = D.you, title = tr(r.held ? 'Your position' : you.order ? 'Your limit order' : S.first ? 'Your first trade' : 'New order');
   return pane('section.a.v.order', GLASS.order, { key: 'order', 'aria-label': title, tabindex: -1, ref: focusIn, from: S.grow, leave: () => S.shrink ? true : [orderWidth() + 60, 0, S.scene === 'sent' ? 220 : 0], style: `width:${orderWidth()}px` },
-    h('div.rb', null, h('button.b.p.r.h3.return', { onclick: back }, icon('right', 18, { style: 'transform:scaleX(-1)' }), 'Return'), h('div.e', null, h('h2.h1', null, title), h('div.m.s', null, S.first ? 'It takes you into the ranking' : 'Cash $' + num(you.cash)))),
+    h('div.rb', null, h('button.b.p.r.h3.return', { onclick: back }, icon('right', 18, { style: 'transform:scaleX(-1)' }), tr('Return')), h('div.e', null, h('h2.h1', null, title), h('div.m.s', null, S.first ? tr('It takes you into the ranking') : tr('Cash ${0}', num(you.cash))))),
     r.held ? position(r) : offer(r));
 }
+const lever = (v) => v > 1 ? tr('{0}x leverage', v) : tr('no leverage');
+const refusal = (r) => S.said || r.wrong;
 /* Everything up to the price, and then the price between the two ways it can go */
 function offer(r) {
-  const { t, value, qty, result } = r, price = D.quote.price, low = t.limit < price;
-  const reach = (title, name, at, options) => h('div.row', null, labelled(title, t[name] ? `${dollars(result(at))}, ${num(t[name], 2, 0)}% away` : 'None', t[name] && (name === 'stop' ? 'var(--down)' : 'var(--up)')), choice(title, t[name], options, (v) => change({ [name]: v })));
-  const go_ = (side, name, text) => h('button.v.' + name.toLowerCase(), { onclick: (e) => send(side, e), onpointerenter: () => t.side !== side && change({ side }), onfocus: () => t.side !== side && change({ side }), disabled: !!r.wrong }, h('span.h1', null, name), h('span.s', null, text));
+  const { t, value, qty, result } = r, price = D.quote.price, low = t.limit < price, no = refusal(r);
+  const reach = (title, name, at, options) => h('div.row', null, labelled(title, t[name] ? tr('{0}, {1}% away', dollars(result(at)), num(t[name], 2, 0)) : tr('None'), t[name] && (name === 'stop' ? 'var(--down)' : 'var(--up)')), choice(title, t[name], [[0, tr('Off')], ...options.map((v) => [v, v + '%'])], (v) => change({ [name]: v })));
+  const go_ = (side, tag, name, text) => h(tag, { onclick: (e) => send(side, e), onpointerenter: () => t.side !== side && change({ side }), onfocus: () => t.side !== side && change({ side }), disabled: !!r.wrong }, h('span.h1', null, name), h('span.s', null, text));
   return [
     h('div.sc.v.rows', { key: 'rows' },
-      h('div.v', { style: 'gap:10px' }, h('div.row', null, labelled('Size', `$${num(value, 0)}, ${num(value / D.you.equity * 100, 0)}% of equity`), typed('Size in ETH', 'qty', qty, (v) => change({ qty: Math.round(v * 1e4) / 1e4, share: 0 }), { places: Math.abs(qty * 100 - Math.round(qty * 100)) > 1e-6 ? 4 : 2, unit: ' ETH', step: 0.1 })),
-        choice('Share of your equity', t.share, [10, 25, 50, CAP].map((v) => [v, v + '%']), (share_) => change({ share: share_ }))),
-      h('div.row', null, labelled('Leverage', `Locks $${num(value / t.leverage, 0)} of cash`), choice('Leverage', t.leverage, [[1, '1x'], [2, '2x'], [3, '3x']], (leverage) => change({ leverage }))),
-      reach('Stop loss', 'stop', r.stop, [[0, 'Off'], [0.5, '0.5%'], [1, '1%'], [2, '2%']]),
-      reach('Take profit', 'target', r.target, [[0, 'Off'], [1, '1%'], [2, '2%'], [4, '4%']])),
+      h('div.v', { style: 'gap:10px' }, h('div.row', null, labelled(tr('Size'), tr('${0}, {1}% of equity', num(value, 0), num(value / D.you.equity * 100, 0))), typed(tr('Size in ETH'), 'qty', qty, (v) => change({ qty: Math.round(v * 1e4) / 1e4, share: 0 }), { places: Math.abs(qty * 100 - Math.round(qty * 100)) > 1e-6 ? 4 : 2, unit: ' ETH', step: 0.1 })),
+        choice(tr('Share of your equity'), t.share, [10, 25, 50, CAP].map((v) => [v, v + '%']), (share_) => change({ share: share_ }))),
+      h('div.row', null, labelled(tr('Leverage'), tr('Locks ${0} of cash', num(value / t.leverage, 0))), choice(tr('Leverage'), t.leverage, [1, 2, 3].map((v) => [v, v + 'x']), (leverage) => change({ leverage }))),
+      reach(tr('Stop loss'), 'stop', r.stop, [0.5, 1, 2]), reach(tr('Take profit'), 'target', r.target, [1, 2, 4])),
     h('div.v.unit', { key: 'unit' },
-      h('div.row', null, labelled('Price', t.limit ? 'Your own' : 'Follows the market'), choice('Order type', !!t.limit, [[false, 'Market'], [true, 'Limit']], (own) => change({ limit: own ? half(price) : 0 }))),
-      h('div.bid', { role: 'group', 'aria-label': 'Trade' }, go_(-1, 'Short', 'Price falls'), typed('Price', 'limit', t.limit || price, (v) => change({ limit: Math.round(v * 100) / 100 }), { class: 'nf at' }), go_(1, 'Long', 'Price rises')),
-      h('div.note.s', { role: 'status', style: `color:${S.said || r.wrong ? '#FFC2AB' : 'var(--muted)'}` }, S.said || r.wrong || (t.limit && t.limit !== price ? `${low ? 'Long' : 'Short'} waits until the price ${low ? 'falls' : 'rises'} to ${num(t.limit)}, ${low ? 'short' : 'long'} fills right away` : `Fee $${num(value * FEE)}. Short fills at ${num(D.quote.bid || price)}, long at ${num(D.quote.ask || price)}`)))
+      h('div.row', null, labelled(tr('Price'), tr(t.limit ? 'Your own' : 'Follows the market')), choice(tr('Order type'), !!t.limit, [[false, tr('Market#order')], [true, tr('Limit')]], (own) => change({ limit: own ? half(price) : 0 }))),
+      h('div.bid', { role: 'group', 'aria-label': tr('Trade') }, go_(-1, 'button.v.short', tr('Short'), tr('Price falls')), typed(tr('Price'), 'limit', t.limit || price, (v) => change({ limit: Math.round(v * 100) / 100 }), { class: 'nf at' }), go_(1, 'button.v.long', tr('Long'), tr('Price rises'))),
+      h('div.note.s', { role: 'status', style: `color:${no ? '#FFC2AB' : 'var(--muted)'}` }, no ? heard(no)
+        : t.limit && t.limit !== price ? tr(low ? 'Long waits until the price falls to {0}, short fills right away' : 'Short waits until the price rises to {0}, long fills right away', num(t.limit)) : tr('Fee ${0}. Short fills at {1}, long at {2}', num(value * FEE), num(D.quote.bid || price), num(D.quote.ask || price))))
   ];
 }
 function position(r) {
   const { t, held, result } = r, you = D.you, bad = !!r.wrong || !!S.busy, price = D.quote.price;
-  const guard = (title, name, way_) => h('div.row.guard', { key: name }, toggle(title, !!t[name], () => change({ [name]: t[name] ? 0 : half(price * (1 + way_ * held * 0.01)) })),
-    labelled(title, t[name] ? `${dollars(result(t[name]))}, ${num(Math.abs(t[name] / price - 1) * 100)}% away` : 'None', t[name] && tone(result(t[name]))), !!t[name] && typed(title + ' price', name, t[name], (v) => change({ [name]: Math.round(v * 100) / 100 }), { class: 'nf inh' }));
+  const guard = (title, label, name, way_) => h('div.row.guard', { key: name }, toggle(title, !!t[name], () => change({ [name]: t[name] ? 0 : half(price * (1 + way_ * held * 0.01)) })),
+    labelled(title, t[name] ? tr('{0}, {1}% away', dollars(result(t[name])), num(Math.abs(t[name] / price - 1) * 100)) : tr('None'), t[name] && tone(result(t[name]))), !!t[name] && typed(label, name, t[name], (v) => change({ [name]: Math.round(v * 100) / 100 }), { class: 'nf inh' }));
   return [
     h('div.sc.v.rows', { key: 'rows' },
-      h('div', null, `${capital(way(held))} ${eth(you.qty)} from ${num(r.entry)}, ${you.leverage > 1 ? you.leverage + 'x leverage' : 'no leverage'}`, h('div.result', { style: 'color:' + tone(you.unrealized_pnl) }, digits(dollars(you.unrealized_pnl)))),
-      guard('Stop loss', 'stop', -1), guard('Take profit', 'target', 1),
-      h('button.b.f.h3.wide', { disabled: bad, onclick: () => trade('move_levels', [t.stop || null, t.target || null], () => { say('you', 'Stop and target saved', `${t.stop ? 'Stop ' + num(t.stop) : 'No stop'}, ${t.target ? 'target ' + num(t.target) : 'no target'}`); back(); }) }, 'Save stop and target')),
-    h('div.v.unit', { key: 'unit' }, h('div.row', null, labelled('Close', 'At the price now'), choice('How much to close', t.part, [[25, '25%'], [50, '50%'], [100, 'All']], (part) => change({ part }))),
-      h('button.b.p.h2.wide', { disabled: !!S.busy, onclick: () => closePosition(t.part) }, `Close ${t.part === 100 ? 'all' : t.part + '%'}, ${dollars(result(priceFor(-held)) * t.part / 100)} after fees`),
-      h('div.note.s', { role: 'status', style: 'color:#FFC2AB' }, S.said || r.wrong))
+      h('div', null, tr(held > 0 ? 'Long {0} from {1}, {2}' : 'Short {0} from {1}, {2}', eth(you.qty), num(r.entry), lever(you.leverage)), h('div.result', { style: 'color:' + tone(you.unrealized_pnl) }, digits(dollars(you.unrealized_pnl)))),
+      guard(tr('Stop loss'), tr('Stop loss price'), 'stop', -1), guard(tr('Take profit'), tr('Take profit price'), 'target', 1),
+      h('button.b.f.h3.wide', { disabled: bad, onclick: () => trade('move_levels', [t.stop || null, t.target || null], () => { say('you', tr('Stop and target saved'), tr('{0}, {1}', t.stop ? tr('Stop {0}', num(t.stop)) : tr('No stop'), t.target ? tr('target {0}', num(t.target)) : tr('no target'))); back(); }) }, tr('Save stop and target'))),
+    h('div.v.unit', { key: 'unit' }, h('div.row', null, labelled(tr('Close#position'), tr('At the price now')), choice(tr('How much to close'), t.part, [[25, '25%'], [50, '50%'], [100, tr('All')]], (part) => change({ part }))),
+      h('button.b.p.h2.wide', { disabled: !!S.busy, onclick: () => closePosition(t.part) }, tr(t.part === 100 ? 'Close all, {0} after fees' : 'Close {1}%, {0} after fees', dollars(result(priceFor(-held)) * t.part / 100), t.part)),
+      h('div.note.s', { role: 'status', style: 'color:#FFC2AB' }, heard(refusal(r))))
   ];
 }
-
 /* The levels of the order on the chart: drag them, or move them with the arrow keys. Dragging the entry makes it a limit. */
 function handles() {
   if (S.scene !== 'order' || !chart.ready) return [];
   const r = reckon(), { t, held, entry } = r, way_ = held || t.side, levels = [entry, way_ && r.stop, way_ && r.target];
   const away = (price, sign_) => held ? price : Math.max(0.05, (price / entry - 1) * way_ * sign_ * 100);
   const put = { limit: (price) => ({ limit: price }), stop: (price) => ({ stop: away(price, -1) }), target: (price) => ({ target: away(price, 1) }) };
-  return [['limit', t.limit ? 'Limit' : 'Entry', '#fff', !held], ['stop', 'Stop', 'var(--down)', true], ['target', 'Target', 'var(--up)', true]].map(([name, text, color, moves_], i) => {
+  return [['limit', tr(t.limit ? 'Limit' : 'Entry'), '#fff', !held], ['stop', tr('Stop'), 'var(--down)', true], ['target', tr('Target'), 'var(--up)', true]].map(([name, word_, color, moves_], i) => {
     if (!levels[i]) return null;
-    const drop_ = () => { if (S.dragging) { chart.hold(false); set({ dragging: '' }); } };
+    const text = `${word_} ${num(levels[i])}`, drop_ = () => { if (S.dragging) { chart.hold(false); set({ dragging: '' }); } };
     return h('button.hd.pin.inh', {
-      key: name, pin: () => { const right = chart.price[0]; return [right - Math.min(264, right * 0.25) - 8, chart.tags(levels, 38)[i]]; }, 'aria-label': `${text} ${num(levels[i])}${moves_ ? ', arrow keys move it' : ''}`, title: moves_ ? 'Drag to move' : 'Where you came in', style: `color:${color};cursor:${moves_ ? 'ns-resize' : 'default'}`,
+      key: name, pin: () => { const right = chart.price[0]; return [right - Math.min(264, right * 0.25) - 8, chart.tags(levels, 38)[i]]; }, 'aria-label': moves_ ? tr('{0}, arrow keys move it', text) : text, title: tr(moves_ ? 'Drag to move' : 'Where you came in'), style: `color:${color};cursor:${moves_ ? 'ns-resize' : 'default'}`,
       onpointerdown: moves_ && ((e) => { e.currentTarget.setPointerCapture(e.pointerId); chart.hold(true); set({ dragging: name }); }), onpointermove: moves_ && ((e) => { if (S.dragging === name) change(put[name](half(chart.priceAt(e.clientY)))); }), onpointerup: drop_, onpointercancel: drop_,
       onkeydown: moves_ && ((e) => { const by = { ArrowUp: 0.5, ArrowDown: -0.5, PageUp: 5, PageDown: -5 }[e.key]; if (by) { e.preventDefault(); change(put[name](half(levels[i] + by))); } })
-    }, moves_ && h('svg', { width: 10, height: 16, viewBox: '0 0 10 16', 'aria-hidden': 'true', 'stroke-width': 2.8 }, h('path', { d: 'M2.5 3h0M7.5 3h0M2.5 8h0M7.5 8h0M2.5 13h0M7.5 13h0' })), `${text} ${num(levels[i])}`);
+    }, moves_ && h('svg', { width: 10, height: 16, viewBox: '0 0 10 16', 'aria-hidden': 'true', 'stroke-width': 2.8 }, h('path', { d: 'M2.5 3h0M7.5 3h0M2.5 8h0M7.5 8h0M2.5 13h0M7.5 13h0' })), text);
   });
 }
 /* What the order shows on the chart, and the prices that have to be in view: as far up as down, so that looking at the other way moves nothing */

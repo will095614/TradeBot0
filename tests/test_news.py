@@ -23,10 +23,10 @@ FEED = {"id": "x", "name": "Outlet", "domain": "crypto", "tier": 1, "type": "rss
 
 
 class Gemini:
-    """Stands in for the client. `answers`: what it says next. `asked`: the questions it got."""
+    """Stands in for the client. `answers`: what it says next. `asked`: the questions it got, `orders`: what it was told to do."""
 
     def __init__(self, *answers, online=True):
-        self.answers, self.asked, self.online, self.wait = list(answers), [], online, 0.0
+        self.answers, self.asked, self.orders, self.online, self.wait, self.trouble = list(answers), [], [], online, 0.0, ""
 
     def go_online(self):
         return self.online
@@ -36,16 +36,17 @@ class Gemini:
 
     def ask(self, system, question, max_tokens, timeout=60.0):
         self.asked.append(question)
+        self.orders.append(system)
         return self.answers.pop(0) if self.answers else None
 
     def write(self, system, question, max_tokens, timeout, on_progress):
-        on_progress(50)
+        on_progress("Half of " * 400)
         return self.ask(system, question, max_tokens)
 
 
 def story(title="Ether rallies on record inflows", minutes=5.0, sentiment=0.6, urgency=7, tier=1, source="Outlet", now=None) -> Story:
     ts = (time.time() if now is None else now) - minutes * 60
-    return Story(source, "crypto", title, ts, "", tier, headline=title, summary=title, urgency=urgency, sentiment=sentiment)
+    return Story(source, "crypto", title, ts, "", tier, told={"en": (title, title)}, urgency=urgency, sentiment=sentiment)
 
 
 def commander(*found, answers=(), online=True, now=None) -> MacroCommander:
@@ -230,13 +231,13 @@ def test_the_memory_for_stories_has_an_end(monkeypatch):
 def test_rules_count_whole_words(title, sentiment, urgency):
     s = Story("Outlet", "crypto", title, NOW, "Its own words.")
     assert read_by_rules(s) and (s.sentiment, s.urgency) == (sentiment, urgency)
-    assert (s.headline, s.summary) == (title, "Its own words.")
+    assert s.told == {"en": (title, "Its own words.")}
 
 
 def test_what_nobody_can_translate_here_is_left_out():
     assert not read_by_rules(Story("Outlet", "crypto", "以太坊上漲", NOW)) and not is_english("ビットコイン") and is_english("Naïve café")
     s = Story("Outlet", "crypto", "Ether rises", NOW, "以太坊上漲")
-    assert read_by_rules(s) and s.summary == "Ether rises"
+    assert read_by_rules(s) and s.words("en") == ("Ether rises", "Ether rises")
 
 
 def test_gemini_reads_several_stories_with_one_question():
@@ -249,7 +250,7 @@ def test_gemini_reads_several_stories_with_one_question():
         "nonsense", {"index": None},
     ]})
     assert [s.title for s in read_with_gemini(client, given)] == ["以太坊上漲", "Second"]
-    assert (given[0].headline, given[0].urgency, given[0].sentiment) == ("Ether rises", 8, 0.46) and (given[1].urgency, given[1].sentiment) == (10, 0.0)
+    assert (given[0].told, given[0].urgency, given[0].sentiment) == ({"en": ("Ether rises", "It went up.")}, 8, 0.46) and (given[1].urgency, given[1].sentiment) == (10, 0.0)
     assert len(client.asked) == 1 and "4. [Outlet | crypto] Title: Fourth | Snippet: " in client.asked[0] and "s" * 221 not in client.asked[0]
 
 
@@ -274,6 +275,66 @@ def test_news_are_shown_newest_first_and_not_twice(monkeypatch):
     c.refresh(lambda: False)
     assert [e["headline"] for e in c.shown_events()] == ["Newest one", "Between them", "Older one"] and len(before) == 2
     assert "snippet" not in c.shown_events()[0] and "article" not in c.shown_events()[0]
+
+
+# --- In another language ------------------------------------------------------------------------------------
+
+
+def retold(*words, scores=(1, -1.0)):
+    """What Gemini says about stories it reads again. None: it says nothing about that one."""
+    return {"events": [{"index": i, "headline": w, "summary": w + "。", "urgency_score": scores[0], "sentiment_score": scores[1]} for i, w in enumerate(words, 1) if w]}
+
+
+def test_gemini_reads_in_the_language_of_the_page():
+    found = [Story("Outlet", "crypto", t, time.time()) for t in ("Ether rises", "Bank opens desk")]
+    client = Gemini(retold("以太坊上漲", "Still English"))
+    c = MacroCommander(client, SimpleNamespace(fetch=lambda stopped: found, pick=NewsCollector.pick, done=lambda s: None))
+    c.speak("zh-Hant")
+    c.refresh(lambda: False)
+    assert [e["headline"] for e in c.shown_events()] == ["以太坊上漲"] and c.shown_events()[0]["summary"] == "以太坊上漲。"  # what is not Chinese is left out
+    assert "Traditional Chinese" in client.orders[0] and "LANGUAGE" not in client.orders[0]
+
+
+def test_another_language_changes_the_words_and_nothing_else():
+    c = commander(*(story(f"Story number {i}", minutes=i, sentiment=0.5, urgency=7) for i in range(10)))
+    c.client.answers = [retold(*(f"第 {i} 則" for i in range(8))), retold("第 8 則", None)]
+    assert c.speak("zh-Hant") and [e["headline"] for e in c.shown_events()][0] == "Story number 0"  # until it has been told
+    c.retell(lambda: False)
+    assert [e["headline"] for e in c.shown_events()] == [f"第 {i} 則" for i in range(9)] + ["Story number 9"]  # in two parts, those that are seen first
+    assert {(e["urgency"], e["sentiment"]) for e in c.shown_events()} == {(7, 0.5)} and len(c.client.asked) == 2
+    assert not c.speak("zh-Hant")  # what Gemini left out is not asked for again and again
+    assert not c.speak("en") and c.shown_events()[3]["headline"] == "Story number 3"  # and the way back costs nothing
+    c.retell(lambda: False)
+    assert len(c.client.asked) == 2
+
+
+@pytest.mark.parametrize("change", [{"online": False}, {"wait": 60.0}])
+def test_nobody_is_asked_for_another_language_while_gemini_cannot_answer(change):
+    c = commander(story())
+    vars(c.client).update(change)
+    assert not c.speak("zh-Hans") and c.shown_events()[0]["headline"] == "Ether rallies on record inflows"
+    c.retell(lambda: False)
+    assert c.client.asked == []
+    vars(c.client).update(online=True, wait=0.0)
+    assert c.speak("zh-Hans")  # later it can still be asked
+
+
+def test_a_question_that_never_got_through_is_asked_again():
+    c = commander(story())
+    c.client.trouble = "quota"
+    c.speak("zh-Hans")
+    c.retell(lambda: False)
+    c.client.trouble = ""
+    assert len(c.client.asked) == 1 and c.speak("zh-Hans")
+
+
+@pytest.mark.parametrize("title, told, language, shown", [
+    ("Ether rises", {}, "zh-Hant", "Ether rises"), ("Ether rises", {"zh-Hans": ("以太坊上涨", "")}, "zh-Hant", "以太坊上涨"),
+    ("Ether rises", {"zh-Hans": ("以太坊上涨", "")}, "en", "Ether rises"), ("以太坊上漲", {"en": ("Ether up", "")}, "zh-Hans", "Ether up"),
+    ("以太坊上漲", {"zh-Hant": ("以太坊走高", "")}, "en", "以太坊走高"), ("Ether rises", {"en": ("Ether up", "")}, "en", "Ether up"),
+])
+def test_a_story_that_was_not_told_yet_shows_the_nearest_words(title, told, language, shown):
+    assert Story("Outlet", "crypto", title, NOW, told=told).words(language)[0] == shown
 
 
 # --- Weighing ---------------------------------------------------------------------------------------------
@@ -432,7 +493,20 @@ def test_an_article_is_written_once_and_kept():
         r.join(5)
     c.client.online = False
     assert c.get_event_article(s.id) == {"ok": True, "article": ("word " * 60).strip()} and len(c.client.asked) == 1
-    assert c.get_event_article_progress(s.id) == {"ok": True, "progress": 50}
+    assert c.get_event_article_progress(s.id) == {"ok": True, "progress": 10 + 85 * 3200 // stories.ARTICLE_LENGTH["en"], "text": "Half of " * 400}  # what there was meanwhile
+
+
+def test_an_article_is_written_in_the_language_of_the_page():
+    s = story()
+    c = commander(s, answers=["word " * 60, "字" * 80, "太短"])
+    assert c.get_event_article(s.id)["article"].startswith("word")
+    c.speak("zh-Hant")
+    assert c.get_event_article_progress(s.id) == {"ok": True, "progress": 0, "text": ""}  # nothing of the English one
+    assert c.get_event_article(s.id) == {"ok": True, "article": "字" * 80} and "Traditional Chinese" in c.client.orders[-1]  # Chinese says as much in fewer signs
+    c.speak("zh-Hans")
+    assert c.get_event_article(s.id)["ok"] is False
+    c.speak("en")
+    assert c.get_event_article(s.id)["article"].startswith("word") and len(c.client.asked) == 3  # it was kept
 
 
 def test_an_article_that_cannot_be_written_says_why():
@@ -450,8 +524,8 @@ def test_an_article_is_made_only_of_what_is_known():
     s = story()
     s.snippet = "The words of the source."
     client = Gemini("word " * 60)
-    assert write_article(client, s, lambda _: None)
-    assert all(part in client.asked[0] for part in (s.source, s.title, s.summary, s.snippet)) and "Never invent" in stories._WRITE
+    assert write_article(client, s, "en", lambda *_: None)
+    assert all(part in client.asked[0] for part in (s.source, s.title, *s.told["en"], s.snippet)) and "Never invent" in client.orders[0] and "LANGUAGE" not in client.orders[0]
 
 
 def test_the_news_are_asked_for_less_often_without_requests():

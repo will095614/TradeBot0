@@ -37,12 +37,15 @@ DEFAULT_SYSTEM_CONFIG: Dict[str, Any] = {
     "preload_intel_articles": False,
 }
 # How the page looks and behaves. Only these names are stored, each with the type of its default.
+LANGUAGES = ("en", "zh-Hant", "zh-Hans")
 SKIES = ("auto", "light", "dark")
 DEFAULT_LOOK: Dict[str, Any] = {
+    "language": "en",  # of the page, and of the news once Gemini has read them
     "sky": "auto",  # background: as the sun stands, by day, or at night
     "compete": False,  # rank the user's seat among the bots; off until they join
     "averages": True,
     "fit_orders": False,  # price scale includes every stop and target
+    "fit_ticket": True,  # the same next to an order, for its own stop and target
     "candle_minutes": 1,
 }
 
@@ -109,9 +112,9 @@ def _dpapi_unprotect(stored: str) -> str:
 
 
 def _as_type(value: Any, default: Any) -> Any:
-    """value if it is of the same kind as default (a finite number, or one of SKIES), else default."""
+    """value if it is of the same kind as default (a finite number, or a name from the same list), else default."""
     if isinstance(default, str):
-        return value if value in SKIES else default
+        return value if value in (LANGUAGES if default in LANGUAGES else SKIES) else default
     if isinstance(default, bool) or isinstance(value, bool):
         return value if isinstance(value, bool) and isinstance(default, bool) else default
     return type(default)(value) if isinstance(value, (int, float)) and math.isfinite(value) else default

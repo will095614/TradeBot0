@@ -137,14 +137,14 @@ def test_who_was_set_up_with_an_earlier_version_is_not_asked_again(settings):
 
 def test_choices_are_kept_and_unknown_names_ignored(settings):
     assert settings.get_look() == DEFAULT_LOOK
-    assert settings.save_look({"sky": "dark", "averages": False, "candle_minutes": 15, "gemini_api_key": "x"})
-    assert again(settings).get_look() == {**DEFAULT_LOOK, "sky": "dark", "averages": False, "candle_minutes": 15}
+    assert settings.save_look({"sky": "dark", "language": "zh-Hans", "averages": False, "candle_minutes": 15, "gemini_api_key": "x"})
+    assert again(settings).get_look() == {**DEFAULT_LOOK, "sky": "dark", "language": "zh-Hans", "averages": False, "candle_minutes": 15}
     assert on_disk(settings)["gemini_api_key"] == ""
 
 
 def test_wrong_kinds_of_values_fall_back(settings):
-    for sky in ("noon", True, 1, None, ["dark"]):
-        settings.save_look({"sky": sky, "averages": "no", "compete": 0, "candle_minutes": float("nan")})
+    for sky in ("noon", "en", True, 1, None, ["dark"]):
+        settings.save_look({"sky": sky, "language": "dark" if sky == "en" else sky, "averages": "no", "compete": 0, "candle_minutes": float("nan")})
         assert settings.get_look() == DEFAULT_LOOK
     settings.config_file.write_text(json.dumps({"look": ["not", "a", "dict"]}), encoding="utf-8")
     assert settings.get_look() == DEFAULT_LOOK

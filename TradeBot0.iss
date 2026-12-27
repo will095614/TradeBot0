@@ -5,7 +5,7 @@
 ;
 ; Version: src/version.py (APP_VERSION) is the single source of truth. Bump
 ; MyAppVersion and VersionInfoVersion here to match it at release time.
-#define MyAppVersion "V4.0.0"
+#define MyAppVersion "V4.1.0"
 #define MyAppPublisher "will095614"
 #define MyAppURL "https://github.com/will095614/TradeBot0"
 #define MyAppSupportURL "https://github.com/will095614/TradeBot0/issues"
@@ -62,7 +62,7 @@ AppId={{{#AppGuid}}
 AppName={#MyAppName}
 AppVersion={#Copy(MyAppVersion, 2)}
 ; Numeric form of MyAppVersion (no V prefix) for the version resource.
-VersionInfoVersion=4.0.0
+VersionInfoVersion=4.1.0
 VersionInfoDescription={#MyAppName} Setup
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
@@ -125,14 +125,18 @@ Type: filesandordirs; Name: "{app}\setup"; Check: UpdatesInPlace
 [UninstallDelete]
 ; What the window compiled for the graphics card (src/gui/window_cache.py). It is no user data.
 Type: filesandordirs; Name: "{#CacheDir}"
+; The language chosen in the setup window, when the app has not been started since.
+Type: files; Name: "{app}\setup\language.txt"
 
 [Files]
 ; The setup window comes first, so it can be taken out quickly. It is installed too, for removing TradeBot0.
 Source: "installer\window\setup.*"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "src\gui\assets\glass.*"; DestDir: "{app}\setup"; Flags: ignoreversion
+Source: "src\gui\assets\words.js"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "src\gui\assets\picture.js"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "src\gui\assets\*.woff2"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "TERMS.md"; DestDir: "{app}\setup"; Flags: ignoreversion
+Source: "translations\TERMS.*.md"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#WindowDir}\SetupWindow.exe"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#WebViewLib}\Microsoft.Web.WebView2.*.dll"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#WebViewLib}\runtimes\win-x64\native\WebView2Loader.dll"; DestDir: "{app}\setup"; Flags: ignoreversion

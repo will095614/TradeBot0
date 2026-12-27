@@ -7,6 +7,7 @@ import threading
 import time
 
 import pytest
+from webview.util import parse_file_type
 
 from src import paths
 from src.arena.order import OrderSide
@@ -14,6 +15,8 @@ from src.data.live_engine import LiveArenaEngine
 from src.gui import dashboard as module
 from src.gui.dashboard import HTML_TEMPLATE, ArenaDashboard
 from src.intelligence.config_manager import ALLOWED_GEMINI_MODELS
+from src.intelligence.stories import Story
+from test_ui_contract import heard
 from trading_helpers import open_all
 
 KEY = "FakeKeyForDashboardTests"
@@ -31,7 +34,8 @@ class Window:
     def evaluate_js(self, script):
         self.scripts.append(script)
 
-    def create_file_dialog(self, *_, **__):
+    def create_file_dialog(self, *_, file_types=(), **__):
+        self.kinds = [parse_file_type(kind) for kind in file_types]  # as pywebview reads them
         return self.chosen
 
 
@@ -94,6 +98,48 @@ def test_the_terms_that_ship_are_shown(api):
     for name, words in (("privacy", "Gemini"), ("terms", "virtual"), ("licenses", "MIT")):
         assert words in api.get_legal_doc(name)["content"]
     assert api.get_legal_doc("readme")["ok"] is False
+    assert "隱私權政策" in api.get_legal_doc("privacy", "zh-Hant")["content"]
+    assert "服务条款" in api.get_legal_doc("terms", "zh-Hans")["content"]
+    assert api.get_legal_doc("licenses", "zh-Hant") == api.get_legal_doc("licenses") == api.get_legal_doc("licenses", "../../secrets")  # licences stay as they were written
+
+
+# --- Languages ------------------------------------------------------------------------------------
+
+
+def test_the_news_follow_the_language_of_the_page(app, api, monkeypatch):
+    news, asked = app.engine.macro_commander, []
+    news.stories = [Story("Outlet", "crypto", "Ether rises", time.time())]
+    app.engine.llm_client.online = True
+
+    def ask(system, question, max_tokens, timeout=60.0):
+        asked.append(question)
+        return {"events": [{"index": 1, "headline": "以太坊上漲", "summary": "價格走高。"}]}
+
+    monkeypatch.setattr(app.engine.llm_client, "ask", ask)
+    assert api.save_look({"language": "zh-Hant"}) == {"ok": True}
+    for _ in range(200):
+        if api.get_state()["events"][0]["headline"] == "以太坊上漲":
+            break
+        time.sleep(0.01)
+    assert api.get_state()["events"][0]["headline"] == "以太坊上漲"
+    api.save_look({"sky": "dark"})  # nothing about the language: nothing is asked
+    assert len(asked) == 1
+    app.engine.stop()
+    later = ArenaDashboard()
+    assert later.engine.macro_commander.language == api.get_setup_status()["look"]["language"] == "zh-Hant"
+    later.engine.stop()
+
+
+def test_the_language_chosen_in_the_setup_window_is_taken_over_once(monkeypatch, tmp_path):
+    note = tmp_path / "setup" / "language.txt"
+    note.parent.mkdir()
+    monkeypatch.setattr(module.paths, "setup_language", lambda: note)
+    for chosen, language in (("zh-Hans", "zh-Hans"), (None, "zh-Hans"), ("zh-Hant\n", "zh-Hant"), ("klingon", "zh-Hant")):
+        if chosen:
+            note.write_text(chosen, encoding="utf-8")
+        app = ArenaDashboard()
+        app.engine.stop()
+        assert app.config_manager.get_look()["language"] == language and not note.exists(), chosen
 
 
 # --- Setting up ----------------------------------------------------------------------------------
@@ -156,7 +202,7 @@ def test_the_export_has_every_trade_there_ever_was(app, api, trading, tmp_path):
 
 
 def test_an_export_can_be_cancelled_or_fail(app, api, tmp_path):
-    assert api.export_trade_journal() == {"ok": False, "cancelled": True}
+    assert api.export_trade_journal("CSV 檔案") == {"ok": False, "cancelled": True} and app.window.kinds == [("CSV 檔案", "*.csv")]
     app.window.chosen = str(tmp_path)  # a folder
     answer = api.export_trade_journal()
     assert answer["ok"] is False and answer["error"]
@@ -197,7 +243,8 @@ def test_what_could_not_be_deleted_is_named(app, api, monkeypatch):
     monkeypatch.setattr(module.Path, "unlink", stubborn)
     answer = api.delete_all_local_data()
     assert answer["ok"] is False and answer["failed"] == ["system_config.json"] and answer["gemini_key_configured"]
-    assert "Your saved API key may still be on this PC" in answer["message"]
+    assert "Your saved API key may still be on this PC" in answer["message"] and heard(answer["message"])
+    assert heard("Could not delete: tradebot0.log. Close any program that uses these files, then try again.")
 
 
 # --- Leaving -------------------------------------------------------------------------------------------------

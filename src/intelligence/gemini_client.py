@@ -33,7 +33,7 @@ PAUSE_SEC = {"quota": 900.0, "model": 900.0, "busy": 60.0}
 LONGEST_PAUSE_SEC = 3600.0
 LONG_DELAY_SEC = 60.0  # when Google wants a longer wait than this, the question is given up
 
-Progress = Callable[[int], None]
+Progress = Callable[[str], None]
 
 
 class Refused(Exception):
@@ -224,7 +224,7 @@ class GeminiClient:
         return answer
 
     def write(self, system: str, question: str, max_tokens: int, timeout: float, on_progress: Progress) -> Optional[str]:
-        """Asks for a text. on_progress hears how much of it is there, in percent."""
+        """Asks for a text. on_progress hears what of it is there so far."""
         return self._answer(system, question, max_tokens, timeout, on_progress)
 
     def _answer(self, system: str, question: str, max_tokens: int, timeout: float, on_progress: Optional[Progress]) -> Optional[str]:
@@ -253,7 +253,7 @@ class GeminiClient:
             if self._stopped.is_set():
                 return None
             try:
-                text = self._stream(model, payload, max_tokens, timeout, on_progress) if on_progress else self._whole(model, payload, timeout)
+                text = self._stream(model, payload, timeout, on_progress) if on_progress else self._whole(model, payload, timeout)
             except Refused as no:
                 logger.info("Gemini: %s", no)
                 if no.kind == "busy" and no.delay <= LONG_DELAY_SEC and attempt < TRIES - 1:
@@ -293,7 +293,7 @@ class GeminiClient:
         self._count(answer)
         return _text(answer)
 
-    def _stream(self, model: str, payload: Dict[str, Any], max_tokens: int, timeout: float, on_progress: Progress) -> str:
+    def _stream(self, model: str, payload: Dict[str, Any], timeout: float, on_progress: Progress) -> str:
         """The answer piece by piece. Each line "data: {...}" holds the next one."""
         text, end, last = "", time.monotonic() + timeout, {}
         with self._call("POST", f"{model}:streamGenerateContent?alt=sse", self.api_key, timeout, json=payload, stream=True) as response:
@@ -310,6 +310,6 @@ class GeminiClient:
                 if "error" in last:
                     raise refusal(int(last["error"].get("code") or 500), last)
                 text += _text(last)
-                on_progress(min(95, 10 + int(85 * len(text) / (max_tokens * 3))))
+                on_progress(text)
         self._count(last)
         return text

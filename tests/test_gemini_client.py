@@ -111,12 +111,12 @@ def test_models_that_think_get_room_for_it(google, client, model):
     assert config["maxOutputTokens"] == (100 + gemini_client.THINKING_ROOM if model in THINKING else 100)
 
 
-def test_a_long_text_comes_in_pieces_with_its_progress(google, client):
+def test_a_long_text_is_heard_piece_by_piece(google, client):
     pieces = [said("Naïve 價格 "), said("thinking", thought="hidden"), said(" rose. " * 40, tokens=42)]
     google.answers[DEFAULT_GEMINI_MODEL] = "".join(f"data: {json.dumps(p, ensure_ascii=False)}\r\n\r\n" for p in pieces) + ": a comment\n\ndata: broken\n\n"
     heard = []
     text = client.write("system", "question", 100, 10.0, heard.append)
-    assert text == "Naïve 價格 thinking" + " rose. " * 40 and heard == sorted(heard) and 10 <= heard[0] <= heard[-1] <= 95
+    assert heard == ["Naïve 價格 ", "Naïve 價格 thinking", text] and text == "Naïve 價格 thinking" + " rose. " * 40
     assert google.asked[0][0].startswith("streamGenerateContent") and "responseMimeType" not in google.asked[0][3]["generationConfig"]
     assert client.tokens == 42
 

@@ -155,7 +155,7 @@ const picture = (() => {
   const WIDE = 1024, HIGH = 640, LINE = 40; // the sheet of words, in pixels of the screen
   const sheet = document.createElement('canvas'), writer = sheet.getContext('2d', { willReadFrequently: true });
   let canvas, gl, flat, W = 0, H = 0, sharp = 1, scene, frame, boxList, paneList;
-  let layers = [], stale = false, moving = false, flows = false, drawn = 0, written = false, free = [0, 0];
+  let layers = [], stale = false, moving = false, flows = false, drawn = 0, written = false, free = [0, 0], fonts = 'sans-serif';
   let boxes = new Float32Array(12 * 512), count = 0, above = -1; // the labels start at box number above
   let curves = {}, wave = null, glare = [0, 0], gild = [1, 1, 1];
 
@@ -260,7 +260,7 @@ const picture = (() => {
   function word(text, weight) {
     const key = weight + text;
     if (!words.has(key)) {
-      writer.font = `${weight} ${14 * sharp}px "Instrument Sans","Segoe UI Variable Text","Segoe UI",sans-serif`;
+      writer.font = `${weight} ${14 * sharp}px ${fonts}`;
       writer.wordSpacing = 1.3 * sharp + 'px'; writer.textBaseline = 'middle'; writer.fillStyle = '#fff';
       const w = Math.ceil(writer.measureText(text).width) + 1;
       if (free[0] + w > WIDE) free = [0, free[1] + LINE];
@@ -269,7 +269,8 @@ const picture = (() => {
     }
     return words.get(key);
   }
-  function forget() { words.clear(); free = [0, 0]; sheet.width = WIDE; sheet.height = HIGH; written = true; }
+  /* The words are in the fonts of the page */
+  function forget() { fonts = getComputedStyle(document.body).fontFamily; words.clear(); free = [0, 0]; sheet.width = WIDE; sheet.height = HIGH; written = true; }
 
   function flush() {
     if (!count) return;

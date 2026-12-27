@@ -16,6 +16,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import json
 import os
+import re
 import sys
 import time
 
@@ -80,8 +81,12 @@ class App:
     def open(self, arena: bool = True):
         self.page.goto(APP_URL)
         if arena:
-            expect(self.page.get_by_label("Seats")).to_be_visible(timeout=20_000)
+            expect(self.page.locator("section.seats")).to_be_visible(timeout=20_000)
         return self.page
+
+    def words(self, english: str, *values) -> str:
+        """What the page says for this in the language in use."""
+        return self.page.evaluate("([text, values]) => tr(text, ...values)", [english, list(values)])
 
     def tick(self, price: float) -> None:
         """One second of the live loop at this price."""
@@ -138,11 +143,12 @@ def app(browser, monkeypatch):
     assert running.problems == []
 
 
-def _start_with_market_data(app: App, joined: bool = True) -> None:
+def _start_with_market_data(app: App, joined: bool = True, language: str = "en") -> None:
     """An app that is set up, with two hours of made-up candles and a live price. joined: the user competes already."""
     manager, engine = app.dash.config_manager, app.dash.engine
     assert manager.save_config({"has_completed_onboarding": True})
-    assert manager.save_look({"sky": "light", "compete": joined})  # by default the sky depends on the time of day
+    assert manager.save_look({"sky": "light", "compete": joined, "language": language})  # by default the sky depends on the time of day
+    engine.speak(language)
     minute = int(time.time() // 60) * 60
     base = [3000 + (i % 24) * 2.5 + i * 0.4 for i in range(120)]
     engine.book.load_minutes([{"t": float(minute - (119 - i) * 60), "o": b, "h": b + 4, "l": b - 4, "c": b + 1.5} for i, b in enumerate(base)])
@@ -282,9 +288,33 @@ def test_without_a_connection_the_page_says_so_and_recovers(app):
     question = page.get_by_role("alertdialog", name="The connection is gone")
     expect(question).to_be_visible(timeout=10_000)
     assert page.evaluate("document.querySelector('.shell').inert") is True
+    _button(question, "Close TradeBot0").click()
+    expect(page.locator(".state")).to_contain_text("No connection")  # also behind another question
+    page.keyboard.press("Escape")
+    expect(question).to_be_visible(timeout=3_000)
     app.dash.engine.market_online = True
     app.dash.engine.publish()
     expect(question).to_have_count(0, timeout=5_000)
+    expect(page.locator(".state")).to_contain_text("Live")
+
+
+def test_without_any_price_yet_the_words_do_not_overlap(app):
+    """Started without a connection: what was saved is shown, and the place of the price says that there is none."""
+    _start_with_market_data(app)
+    app.dash.engine.quote, app.dash.engine.market_online = None, False
+    app.dash.engine.publish()
+    page = app.page
+    page.goto(APP_URL)
+    page.wait_for_function("S.page === 'start' && !!D")
+    page.evaluate("S.page = 'arena'; draw()")
+    for width, height in ((960, 640), (1366, 688), (1660, 900), (2048, 1070)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(120)
+        state, words = page.evaluate("""() => ['.state', '.price'].map((s) => { const r = document.createRange(); r.selectNodeContents(document.querySelector(s)); const b = r.getBoundingClientRect(); return [b.top, b.bottom, document.querySelector(s).getBoundingClientRect().height]; })""")
+        size = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.price')).fontSize)")
+        middle = (words[0] + words[1]) / 2
+        assert middle - size * 0.4 >= state[1] - 2 and words[2] >= size * 0.9, (width, state, words)
+    expect(page.locator(".price")).to_have_text("No price yet")
 
 
 def test_closing_the_window_asks_first(app):
@@ -428,6 +458,54 @@ def test_impossible_orders_cannot_be_sent(app):
     expect(order.get_by_role("status")).to_have_text("There is no live price right now")
 
 
+def test_the_scale_of_the_chart_can_be_changed_next_to_an_order(app):
+    """Asked for by the user: the candles have to be as easy to change there as in the arena."""
+    _start_with_market_data(app)
+    minute = int(time.time() // 60) * 60  # a quiet market: the stop is much further away than the price moves
+    app.dash.engine.book.load_minutes([{"t": float(minute - (119 - i) * 60), "o": 3055.0, "h": 3056.5, "l": 3053.5, "c": 3055.0 + i % 3 / 2} for i in range(120)])
+    app.tick(3055)
+    page = app.open()
+    order = _order(page)
+    _button(order.get_by_role("group", name="Stop loss"), "2%").click()
+    span = "chart.priceAt(400) - chart.priceAt(600)"  # how many dollars 200 pixels stand for
+    scale, length = page.get_by_role("group", name="Price scale"), page.get_by_role("group", name="Candle length")
+    expect(_button(scale, "This order")).to_have_attribute("aria-pressed", "true")  # its stop and target are in view
+    wide = page.evaluate(span)
+    _button(scale, "Focus").click()
+    page.wait_for_timeout(150)
+    assert page.evaluate(span) < wide * 0.7  # now the candles fill the height
+    page.get_by_role("button", name="Stop 2,9", exact=False).wait_for()  # the stop waits at the edge, and can still be moved
+    _button(length, "15 min").click()
+    page.wait_for_timeout(150)
+    assert page.evaluate("[S.scene, S.look.candle_minutes, S.look.fit_ticket, S.look.fit_orders]") == ["order", 15, False, False]
+    page.keyboard.press("f")
+    expect(_button(scale, "This order")).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(500)
+    assert {**app.disk_config()["look"], "sky": ""} == {**app.disk_config()["look"], "sky": "", "candle_minutes": 15, "fit_ticket": True, "fit_orders": False}
+    _button(order, "Return").click()
+    expect(_button(scale, "Focus")).to_have_attribute("aria-pressed", "true")  # the arena keeps a choice of its own
+    expect(_button(scale, "All orders")).to_be_visible()
+
+
+def test_the_controls_of_the_chart_glide_along_with_it(app):
+    """They stand below the chart, and at the foot of the window next to an order. They never leave on the way."""
+    app.page.emulate_media(reduced_motion="no-preference")
+    _start_with_market_data(app)
+    page = app.open()
+    page.wait_for_timeout(1_200)
+    home = page.locator(".controls").bounding_box()
+    page.evaluate(WAYS_JS)
+    order = _order(page)
+    page.wait_for_timeout(1_500)
+    down = [step["bar"] for step in page.evaluate("window.__ways")]
+    assert _one_way([box[1] for box in down], 1) and len({box[0] for box in down}) == 1 and down[-1][1] + down[-1][3] == 1082 - 16
+    page.evaluate("window.__ways = []")
+    _button(order, "Return").click()
+    page.wait_for_timeout(1_900)
+    up = [step["bar"] for step in page.evaluate("window.__ways")]
+    assert _one_way([box[1] for box in up], -1) and abs(up[-1][1] - home["y"]) <= 1
+
+
 # --- Joining the bots -------------------------------------------------------------
 
 JOIN = "Join the trading contest with the bots"
@@ -499,7 +577,7 @@ WAYS_JS = """() => {
   window.__ways = []; const was = picture.step;
   picture.step = (now) => {
     const busy = was(now), at = (s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
-    window.__ways.push({ at: now, scene: S.scene, right: Math.round(chart.price[0]), order: at('.order'), seat: at('.seat.you'), bot: at('.seat'), rail: at('.rail'), market: at('.market'), bead: at('.mark[aria-label^="You"]'), tag: at('.nowat') });
+    window.__ways.push({ at: now, scene: S.scene, right: Math.round(chart.price[0]), head: at('.head > .v'), bar: at('.controls'), order: at('.order'), seat: at('.seat.you'), bot: at('.seat'), rail: at('.rail'), market: at('.market'), bead: at('.mark[aria-label^="You"]'), tag: at('.nowat') });
     return busy;
   };
 }"""
@@ -563,13 +641,13 @@ def test_return_shrinks_the_order_back_into_the_card(app):
     before = page.evaluate(PLACES_JS)
     order = _order(page)
     expect(order).to_be_visible()
-    page.wait_for_timeout(900)
+    page.wait_for_timeout(1_300)
     panel = order.bounding_box()
     page.evaluate(WAYS_JS)
     _button(order, "Return").click()
     page.wait_for_function("S.scene === ''")
     page.wait_for_timeout(1_200)
-    ways = page.evaluate("window.__ways")
+    ways = [step for step in page.evaluate("window.__ways") if step["scene"] != "order"]  # from the click on
     card = [step["seat"] for step in ways]
     start, end = card[0], card[-1]
     assert abs(start[0] - panel["x"]) <= 6 and abs(start[2] - panel["width"]) <= 6 and abs(start[3] - panel["height"]) <= 12  # it begins as the order
@@ -602,6 +680,35 @@ def test_the_clash_is_shown_once_until_the_app_is_closed(app):
     page.wait_for_timeout(500)
     join.click()
     page.wait_for_function("S.scene === 'clash'", timeout=3_000)
+
+
+def test_joining_again_is_the_way_of_return_backwards(app):
+    """Reported by the user: after Return, everything was thrown out of the window once more, the price and the chart too."""
+    app.page.emulate_media(reduced_motion="no-preference")
+    _start_with_market_data(app, joined=False)
+    page = app.open()
+    page.wait_for_timeout(1_200)
+    join, order = page.get_by_role("article", name="Your seat").get_by_role("button", name=JOIN), page.get_by_role("region", name="Your first trade")
+    join.click()
+    page.wait_for_timeout(600)
+    page.keyboard.press("x")
+    expect(order).to_be_visible()
+    page.evaluate(WAYS_JS)
+    ways = []
+    for act in (_button(order, "Return"), join):
+        page.wait_for_timeout(1_400)
+        page.evaluate("window.__ways = []")
+        act.click()
+        page.wait_for_timeout(1_600)
+        ways.append([step for step in page.evaluate("window.__ways") if step["scene"] != "" or act is not join])
+    back, again = ways
+    assert all(step["head"] == again[0]["head"] for step in again)  # the price stays where it is
+    rights = [step["right"] for step in again]
+    assert _one_way(rights, 1 if rights[-1] > rights[0] else -1) and abs(rights[-1] - back[0]["right"]) <= 1 and abs(rights[0] - back[-1]["right"]) <= 3  # the chart takes the short way, from where it had come back to
+    card, panel = back[-1]["seat"], back[0]["order"]
+    first, last = again[0]["order"], again[-1]["order"]
+    assert all(abs(a - b) <= 60 for a, b in zip(first, card)) and all(abs(a - b) <= 1 for a, b in zip(last, panel)), (first, card, last, panel)  # the card is what grows into the order
+    assert again[-1]["bot"][1] >= 1082 and again[-1]["market"][0] >= 2048 and again[-1]["rail"][0] <= -76  # and only the others leave
 
 
 @pytest.mark.parametrize("key", ["Escape", "x"])
@@ -639,12 +746,17 @@ def test_bots_and_waiting_orders_fly_from_their_cards(app):
     expect(bead).to_have_count(0)
 
 
-@pytest.mark.parametrize("width, height", [(960, 640), (1100, 700), (1366, 688), (1536, 784), (2048, 1070), (2560, 1360)])
-def test_the_order_fits_next_to_the_chart(app, width, height):
-    _start_with_market_data(app)
+@pytest.mark.parametrize("width, height, language", [
+    (960, 640, "en"), (1100, 700, "en"), (1240, 700, "en"), (1366, 688, "en"), (1536, 784, "en"), (1660, 900, "en"), (2048, 1070, "en"), (2560, 1360, "en"),
+    (960, 640, "zh-Hant"), (1366, 688, "zh-Hans"), (2048, 1070, "zh-Hant"),
+])
+def test_the_order_fits_next_to_the_chart(app, width, height, language):
+    """With the controls of the chart, which stand at the foot of the window then."""
+    _start_with_market_data(app, language=language)
     page = app.open()
     page.set_viewport_size({"width": width, "height": height})
-    order, found = _order(page), {}
+    page.locator(".seat.you .bu").click()
+    order, found = page.locator(".order"), {}
     expect(order).to_be_visible()
 
     def look(state: str) -> None:
@@ -654,20 +766,22 @@ def test_the_order_fits_next_to_the_chart(app, width, height):
           if (o.left < 0 || o.top < 0 || o.right > innerWidth || o.bottom > innerHeight) problems.push('outside the window');
           if (rows.scrollHeight > rows.clientHeight + 1) problems.push('has to be scrolled');
           for (const el of order.querySelectorAll('button, .nf, .h3, .s, .h1')) { const r = box(el); if (r.left < o.left || r.right > o.right + 0.5 || r.bottom > o.bottom + 0.5 || el.scrollWidth > el.clientWidth + 1 && el.clientWidth) problems.push('no room for ' + el.textContent); }
-          for (const el of document.querySelectorAll('.nowat, .hd, .head > div:first-child > *')) if (box(el).width && box(el).right > o.left - 8) problems.push((el.textContent || el.className) + ' reaches the order');
+          for (const el of document.querySelectorAll('.nowat, .hd, .head > div:first-child > *, .controls, .ohlc')) if (box(el).width && box(el).right > o.left - 8) problems.push((el.textContent || el.className) + ' reaches the order');
+          const bar = box(document.querySelector('.controls')); if (bar.left < 0 || bar.bottom > innerHeight - 8 || bar.top < innerHeight - 90) problems.push('the controls are not at the foot: ' + [bar.left, bar.top, bar.bottom]);
+          for (const b of document.querySelectorAll('.controls button')) { const r = box(b); if (!b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || b.scrollWidth > b.clientWidth + 1) problems.push('cannot be reached: ' + b.textContent); }
           return problems;
         }""")
         if problems:
             found[state] = problems
 
     look("long")
-    _type(order, "Price", "3050")
+    _type(order, app.words("Price"), "3050")
     look("limit")
-    _type(order, "Size in ETH", "7.1234")
+    _type(order, app.words("Size in ETH"), "7.1234")
     look("typed")
-    order.get_by_role("group", name="Trade").get_by_role("button", name="Short").click()
-    _button(page.get_by_role("article", name="Your seat"), "Change").click()
-    expect(page.get_by_role("region", name="Your position")).to_be_visible()
+    order.locator(".bid .short").click()
+    _button(page.locator(".seat.you"), app.words("Change")).click()
+    expect(page.get_by_role("region", name=app.words("Your position"))).to_be_visible()
     look("held")
     assert found == {}
 
@@ -900,8 +1014,9 @@ LAYOUT_PROBLEMS_JS = """() => {
 }"""
 
 
-def test_the_covered_card_fits_at_every_window_size(app):
-    _start_with_market_data(app, joined=False)
+@pytest.mark.parametrize("language", ["en", "zh-Hant"])
+def test_the_covered_card_fits_at_every_window_size(app, language):
+    _start_with_market_data(app, joined=False, language=language)
     page, problems = app.open(), {}
     for width, height in WINDOW_SIZES:
         page.set_viewport_size({"width": width, "height": height})
@@ -912,9 +1027,9 @@ def test_the_covered_card_fits_at_every_window_size(app):
     assert problems == {}
 
 
-@pytest.mark.parametrize("price", ["3106.60", "12345.67"])
-def test_everything_fits_at_every_window_size(app, price):
-    _start_with_market_data(app)
+@pytest.mark.parametrize("price, language", [("3106.60", "en"), ("12345.67", "en"), ("12345.67", "zh-Hant"), ("12345.67", "zh-Hans")])
+def test_everything_fits_at_every_window_size(app, price, language):
+    _start_with_market_data(app, language=language)
     app.dash.engine.live_orders_enabled = True
     app.tick(float(price))
     assert app.dash._bridge.place_order({"side": -1, "qty": 3.1234, "leverage": 2, "stop": float(price) * 1.01, "target": float(price) * 0.98})["ok"]
@@ -963,7 +1078,7 @@ def _with_news(app, count: int, text: str = "Story number {}") -> None:
     engine = app.dash.engine
     news, now = engine.macro_commander, time.time()
     news.stories = [
-        Story("<b>CoinDesk</b>", "crypto", text.format(i), now - i * 60, headline=text.format(i), summary=f"Summary. {text.format(i)}", sentiment=0.1)
+        Story("<b>CoinDesk</b>", "crypto", text.format(i), now - i * 60, told={"en": (text.format(i), f"Summary. {text.format(i)}")}, sentiment=0.1)
         for i in range(count)
     ]
     news._show()
@@ -1010,6 +1125,62 @@ def test_stories_can_be_searched_and_sorted(app):
     expect(page.locator(".story")).to_have_count(1)
     page.get_by_label("Search stories").fill("nothing like this")
     expect(page.get_by_text("No story matches.")).to_be_visible()
+
+
+ARTICLE = "\n\n".join(f"Paragraph {i}. " + "What happened to the price of ether, and why it matters to those who hold some. " * 4 for i in range(1, 7))
+OPENING_JS = """() => { window.__open = []; const step = () => { const flow = document.querySelector('.flow'), after = document.querySelector('.after > :last-child'); if (flow) { const f = flow.getBoundingClientRect(); window.__open.push([flow.classList.contains('opening') ? flow.open : 1e6, f.height, after ? Math.round(after.getBoundingClientRect().top - f.top) : null]); } requestAnimationFrame(step); }; requestAnimationFrame(step); }"""
+
+
+def test_a_finished_article_opens_from_its_top(app):
+    """Reported by the user: all words were there at once. Now it opens line by line, from the very first picture on, and what stands below makes way."""
+    app.page.emulate_media(reduced_motion="no-preference")
+    _start_with_market_data(app)
+    _with_news(app, 2)
+    app.dash.engine.macro_commander.record_strategy_action("comp_agg", "Opened long 2 ETH at 3,055.00")
+    app.dash.engine.publish()
+    app.stubs["get_event_article"] = {"ok": True, "article": ARTICLE}
+    page = app.open()
+    _button(page, "News").click()
+    page.wait_for_timeout(600)
+    page.evaluate(OPENING_JS)
+    page.evaluate("() => { window.__bars = 0; new MutationObserver(() => { window.__bars = Math.max(window.__bars, document.querySelectorAll('.bar').length); }).observe(document.getElementById('app'), { childList: true, subtree: true }); }")
+    page.locator(".story").first.click()
+    page.wait_for_timeout(1_700)
+    seen = page.evaluate("window.__open")
+    opened = [step[0] for step in seen]
+    assert opened[0] < 60 and opened == sorted(opened) and len(set(opened)) > 20 and opened[-1] == 1e6  # all of it can be read in the end
+    beside = [below for at, high, below in seen if at < high]
+    assert beside and beside == sorted(beside)  # what the bots did glides down in front of the text
+    assert page.evaluate("window.__bars") == 0  # an article that is there at once needs no bar
+    expect(page.locator(".flow p")).to_have_count(6)
+    expect(page.locator(".column .brief")).to_have_text("Summary. Story number 0")
+
+
+def test_an_article_can_be_read_while_it_is_written(app):
+    """The text comes in pieces. Its last line is held back while it still grows, and the bar has a round end."""
+    app.page.emulate_media(reduced_motion="no-preference")
+    _start_with_market_data(app)
+    _with_news(app, 1)
+    page = app.open()
+    page.evaluate("""(text) => { const was = call, began = performance.now(), far = () => Math.min(1, (performance.now() - began) / 3500); window.__text = text;
+      window.call = async (name, ...a) => name === 'get_event_article' ? (await new Promise((done) => { const wait = setInterval(() => { if (far() === 1) { clearInterval(wait); done(); } }, 50); }), { ok: true, article: text })
+        : name === 'get_event_article_progress' ? { ok: true, progress: Math.round(10 + 85 * far()), text: text.slice(0, Math.round(text.length * far())) } : was(name, ...a); }""", ARTICLE)
+    page.evaluate(OPENING_JS)
+    _button(page, "News").click()
+    page.locator(".story").first.click()
+    bar = page.locator(".bar i")
+    expect(bar).to_be_visible(timeout=2_000)
+    assert bar.evaluate("(el) => [getComputedStyle(el).borderTopRightRadius, getComputedStyle(el).borderBottomRightRadius]") == ["8px", "8px"]
+    page.wait_for_function("document.querySelectorAll('.flow p').length >= 3", timeout=4_000)
+    line = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.flow')).lineHeight)")
+    assert page.evaluate("[...document.querySelectorAll('.flow p')].at(-1).textContent.length") < len(ARTICLE.split("\n\n")[2])  # it is still being written
+    expect(page.locator(".writing")).to_have_count(0, timeout=5_000)
+    page.wait_for_timeout(1_400)
+    seen = [step for step in page.evaluate("window.__open")]
+    writing = [(at, high) for at, high, _ in seen if at < 1e6]
+    assert all(at <= high - line + 1 or high == writing[-1][1] for at, high in writing)  # never the line that still grows
+    assert [at for at, *_ in seen] == sorted(at for at, *_ in seen) and seen[-1][0] == 1e6
+    assert page.locator(".flow").text_content() == "".join(p.strip() for p in ARTICLE.split("\n\n"))
 
 
 def test_failed_article_preload_is_not_retried_in_a_loop(app, monkeypatch):
@@ -1128,9 +1299,9 @@ TRACKS_JS = """() => {
 }"""
 
 
-@pytest.mark.parametrize("width, height", [(960, 640), (1366, 688), (2048, 1070)])
-def test_no_bead_or_thumb_covers_what_is_beside_its_track(app, width, height):
-    _start_with_market_data(app)
+@pytest.mark.parametrize("width, height, language", [(960, 640, "en"), (1366, 688, "en"), (2048, 1070, "en"), (960, 640, "zh-Hant"), (2048, 1070, "zh-Hans")])
+def test_no_bead_or_thumb_covers_what_is_beside_its_track(app, width, height, language):
+    _start_with_market_data(app, language=language)
     _with_news(app, 3)
     _open_trades(app)
     page = app.open()
@@ -1146,20 +1317,20 @@ def test_no_bead_or_thumb_covers_what_is_beside_its_track(app, width, height):
             found[view] = result["problems"]
 
     look("arena")
-    if _button(page, "Market").count():
-        _button(page, "Market").click()
+    if _button(page, app.words("Market")).count():
+        _button(page, app.words("Market")).click()
         look("side panel")
         page.keyboard.press("Escape")
-    page.get_by_role("article", name="Your seat").get_by_role("button", name="Long").click()
+    page.locator(".seat.you .bu").click()
     look("order")
     page.keyboard.press("Escape")
     page.locator(".evo").click()
     look("evolution")
     page.keyboard.press("Escape")
-    _button(page, "Settings").click()
+    _button(page, app.words("Settings")).click()
     look("settings")
     page.keyboard.press("Escape")
-    _button(page, "News").click()
+    _button(page, app.words("News")).click()
     look("news")
     assert found == {}
     assert count >= 12
@@ -1366,3 +1537,149 @@ def test_delete_all_data_shows_the_real_outcome(app, result, title, text):
     answer = app.page.get_by_role("alertdialog", name=title)
     expect(answer).to_contain_text(text)
     app.screenshot(f"5-delete-{result['ok']}")
+
+
+# --- Languages ----------------------------------------------------------------------
+
+# What may stand in a Chinese page in Latin letters: names, units and keys
+LATIN = {"TradeBot", "ETH", "USD", "BTC", "Gemini", "Google", "API", "RSI", "ATR", "CSV", "UTC", "Windows", "K", "x", "token", "Helium", "Hydrogen", "Flash", "Lite", "English", "SEC"} | set("TECFHRS")
+SAID_JS = """() => {
+  const found = new Set(), seen = (el) => el.getClientRects().length > 0;
+  const walk = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const el = walk.currentNode.parentElement; if (seen(el) && !el.closest('.story .title, .lead .title, .reader h2, .brief, .flow, .doc')) found.add(walk.currentNode.data); }
+  for (const el of document.querySelectorAll('#sky, #app *')) if (seen(el)) for (const name of ['aria-label', 'title', 'placeholder']) if (el.getAttribute(name)) found.add(el.getAttribute(name));
+  return [...found];
+}"""
+
+
+@pytest.mark.parametrize("language", ["zh-Hant", "zh-Hans"])
+def test_no_english_is_left_in_a_chinese_page(app, language):
+    """Walks through every page and dialog. A text that has no translation is an error in the console, too."""
+    _start_with_market_data(app, language=language)
+    _with_news(app, 3)
+    _open_trades(app)
+    app.dash.engine.macro_commander.record_strategy_action("comp_agg", "Closed long 2 ETH at 3,055.00, +$12.00")
+    app.dash.engine.evolution_events = [{"ts": time.time() - 600, "to_gen": 2, "summary": "Better settings for Aggressive, Session Mean"}]
+    app.stubs["get_event_article"] = {"ok": False, "reason": "Gemini gave no usable answer"}
+    app.dash.engine.publish()
+    page, english = app.open(), {}
+    t = app.words
+
+    def look(place: str) -> None:
+        page.wait_for_timeout(120)
+        for text in page.evaluate(SAID_JS):
+            words = set(re.findall(r"[A-Za-z]+", text)) - LATIN
+            if words:
+                english.setdefault(place, []).append(text)
+
+    look("arena")
+    for tab in ("Standings", "Activity", "Trades"):
+        _button(page, t(tab)).click()
+        look(tab)
+    page.locator(".evo").click()
+    look("evolution")
+    page.keyboard.press("Escape")
+    for i in range(6):
+        page.locator(".seat .pick").nth(i).evaluate("(el) => el.click()")
+        look(f"details {i}")
+        page.keyboard.press("Escape")
+    page.locator(".seat.you .se").click()
+    look("order")
+    _type(page.locator(".order"), t("Price"), "3070")
+    look("limit order")
+    page.locator(".order .bid .short").click()
+    look("waiting")
+    _button(page.locator(".seat.you"), t("Cancel order")).click()
+    page.locator(".seat.you .bu").click()
+    page.locator(".order .bid .long").click()
+    _button(page.locator(".seat.you"), t("Change")).click()
+    look("position")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Control+k")
+    look("commands")
+    page.keyboard.press("Escape")
+    _button(page, t("Settings")).click()
+    for tab in ("Gemini", t("Appearance"), t("Language"), t("Data and legal")):
+        _button(page.locator(".tabs"), tab).click()
+        look(tab)
+    page.keyboard.press("Escape")
+    for name in ("exit", "reset", "wipe", "wiping", "unkey", "offline"):
+        page.evaluate("(name) => ask(name)", name)
+        look(name)
+        page.evaluate("close()")
+    page.evaluate("S.said = 'Could not delete: x. Close any program that uses these files, then try again.'; ask('kept')")
+    look("kept")
+    page.evaluate("close()")
+    page.keyboard.press("2")
+    look("news")
+    page.locator(".story").first.click()
+    look("article")
+    for bias in ("BIDIRECTIONAL", "LONG_ONLY", "SHORT_ONLY", "HOLD_CASH"):
+        page.evaluate("(bias) => { D = { ...D, direction: { ...D.direction, bias } }; draw(); }", bias)
+        look(bias)
+    page.evaluate("S.page = 'key'; draw()")
+    look("first start")
+    page.evaluate("S.page = 'look'; draw()")
+    look("first look")
+    page.evaluate("S.page = 'start'; draw()")
+    look("start")
+    allowed = {"Story", "number", "b", "CoinDesk", "x"}  # the made-up stories
+    left = {place: [text for text in said if set(re.findall(r"[A-Za-z]+", text)) - LATIN - allowed] for place, said in english.items()}
+    assert {place: said for place, said in left.items() if said} == {}
+    assert page.evaluate("document.documentElement.lang") == language
+
+
+def test_the_language_is_changed_in_settings(app):
+    _start_with_market_data(app)
+    _with_news(app, 2)
+    dialog = _settings(app, "Language")
+    page, news = app.page, app.dash.engine.macro_commander
+    names = dialog.locator(".model")
+    assert [row.split("\n")[0] for row in names.all_inner_texts()] == ["English", "繁體中文", "简体中文"]
+    expect(names.nth(0)).to_have_attribute("aria-pressed", "true")
+    names.nth(1).click()
+    expect(page.get_by_role("dialog", name="設定")).to_be_visible()
+    expect(page.locator(".seat").first).to_contain_text("沒有持倉")
+    page.wait_for_timeout(200)
+    assert app.disk_config()["look"]["language"] == news.language == "zh-Hant"
+    page = app.open()  # also after a restart
+    expect(page.locator(".seat.you h3")).to_have_text("你的席位")
+    page.evaluate("open('settings', { settings: 'language' })")
+    page.locator(".model").nth(0).click()
+    expect(page.get_by_role("dialog", name="Settings")).to_be_visible()
+
+
+def test_another_language_fades_over(app):
+    """The whole page at once. The change comes a moment after the click then, and only after it the choice is saved and the article asked for."""
+    app.page.emulate_media(reduced_motion="no-preference")
+    _start_with_market_data(app)
+    _with_news(app, 1)
+    app.stubs["get_event_article"] = {"ok": True, "article": "The article."}
+    page = app.open()
+    _button(page, "News").click()
+    page.locator(".story").first.click()
+    page.evaluate("open('settings', { settings: 'language' })")
+    page.wait_for_timeout(800)
+    page.evaluate("() => { window.__fades = 0; const was = document.startViewTransition.bind(document); document.startViewTransition = (turn) => { window.__fades++; return window.__fade = was(turn); }; }")
+    page.locator(".model").nth(2).click()
+    page.evaluate("async () => { await window.__fade.finished; }")
+    assert page.evaluate("window.__fades") == 1
+    expect(page.get_by_role("dialog", name="设置")).to_be_visible()
+    page.wait_for_timeout(300)
+    assert app.disk_config()["look"]["language"] == app.dash.engine.macro_commander.language == "zh-Hans"
+    assert len(app.called("get_event_article")) == 2 and page.locator(".flow").text_content() == "The article."
+
+
+def test_the_articles_follow_the_language(app):
+    """The story that is open is asked for again, and one that is still being written in the old language is forgotten."""
+    _start_with_market_data(app)
+    _with_news(app, 1)
+    app.stubs["get_event_article"] = {"ok": True, "article": "An English article."}
+    page = app.open()
+    _button(page, "News").click()
+    page.locator(".story").first.click()
+    expect(page.locator(".flow")).to_have_text("An English article.")
+    app.stubs["get_event_article"] = {"ok": True, "article": "中文文章。"}
+    page.evaluate("talk('zh-Hant')")
+    expect(page.locator(".flow")).to_have_text("中文文章。")
+    assert len(app.called("get_event_article")) == 2 and app.called("save_look")[-1][0]["language"] == "zh-Hant"

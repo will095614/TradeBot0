@@ -24,6 +24,7 @@ WAY = {LONG: 1, SHORT: -1}
 
 KEPT_STORIES, SHOWN_STORIES = 60, 25
 READ_BY_GEMINI, READ_BY_RULES = 8, 15  # stories at a time
+RETOLD_FIRST = 8  # of the stories that are read again in another language: those that are seen without scrolling
 SLOW_NEWS_SEC = 900.0  # between two looks at the news while Gemini has no requests left
 
 # A direction ends when nothing has confirmed it for so long. By then all the news behind it have left the window.
@@ -92,12 +93,14 @@ def weigh(stories: List[Story], now: float) -> Tuple[float, float, float]:
 
 
 class MacroCommander:
-    """Keeps the stories and the direction. `lock` guards both."""
+    """Keeps the stories, the language they are told in, and the direction. `lock` guards all of it."""
 
     def __init__(self, client: GeminiClient, collector: Optional[NewsCollector] = None) -> None:
         self.client = client
         self.collector = collector or NewsCollector()
         self.lock = threading.RLock()
+        self._retelling = threading.Lock()
+        self.language = "en"
         self.stories: List[Story] = []  # the newest first
         self._shown: List[Dict[str, Any]] = []
         self._judged: Tuple[str, ...] = ()  # the stories the present direction was made of
@@ -120,7 +123,7 @@ class MacroCommander:
             return
         read: List[Story] = []
         if online and found:
-            read = read_with_gemini(self.client, self.collector.pick(found, READ_BY_GEMINI))
+            read = read_with_gemini(self.client, self.collector.pick(found, READ_BY_GEMINI), self.language)
         if not read:
             read = [s for s in self.collector.pick([s for s in found if is_english(s.title)], READ_BY_RULES) if read_by_rules(s)]
         self.collector.done(read)
@@ -133,9 +136,41 @@ class MacroCommander:
         logger.info("News: %d found, %d read", len(found), len(fresh))
         if online and not stopped():
             self._judge(evidence, now)
+            self.retell(stopped)
 
     def run_digest_sync(self, stopped: threading.Event) -> None:
         self.refresh(stopped.is_set)
+
+    # --- In another language ------------------------------------------------------------------------
+
+    def _untold(self) -> List[Story]:
+        """The stories on the page that Gemini can still be asked for in the language in use. The caller holds the lock."""
+        if not self.client.online or self.client.wait_left():
+            return []
+        return [s for s in self.stories[:SHOWN_STORIES] if self.language not in s.told and self.language not in s.asked]
+
+    def speak(self, language: str) -> bool:
+        """Goes on in another language. True when there are stories to retell()."""
+        with self.lock:
+            self.language = language
+            self._show()
+            return bool(self._untold())
+
+    def retell(self, stopped: Callable[[], bool]) -> None:
+        """Has Gemini read the stories on the page again, in the language in use. What they mean for trading stays."""
+        with self._retelling:
+            with self.lock:
+                language, untold = self.language, self._untold()
+            for part in (untold[:RETOLD_FIRST], untold[RETOLD_FIRST:]):
+                if not part or stopped() or language != self.language:
+                    return
+                read = read_with_gemini(self.client, part, language)
+                with self.lock:
+                    if self.client.online and not self.client.trouble:  # it was asked, so once is enough
+                        for story in part:
+                            story.asked.add(language)
+                    if read:
+                        self._show()
 
     def digest_interval_sec(self, usual: float) -> float:
         """How long to wait until the next look at the news."""
@@ -147,7 +182,7 @@ class MacroCommander:
         newest = tuple(s.id for s in evidence[:15])
         if not newest or newest == self._judged:
             return
-        items = "\n".join(f"- [{s.source} | Urg {s.urgency}/10 | Sent {s.sentiment:+.2f}] {s.summary}" for s in evidence[:15])
+        items = "\n".join(f"- [{s.source} | Urg {s.urgency}/10 | Sent {s.sentiment:+.2f}] {s.words(self.language)[1]}" for s in evidence[:15])
         answer = self.client.ask(
             _JUDGE,
             f"Analyze this live intelligence digest and declare the direction:\n\n{items}\n\n"
@@ -241,34 +276,41 @@ class MacroCommander:
             return next((s for s in self.stories if s.id == story_id), None)
 
     def get_event_article(self, story_id: str) -> Dict[str, Any]:
-        """The full article about a story, written by Gemini the first time it is asked for.
+        """The full article about a story in the language in use, written by Gemini the first time it is asked for.
         {"ok": True, "article": text}, or {"ok": False, "reason": why} and, if it is known, "retry_after_sec"."""
-        story = self._story(story_id)
+        story, language = self._story(story_id), self.language
         if story is None:
             return {"ok": False, "reason": "this story is gone"}
+
+        def grow(draft: str, percent: int) -> None:
+            story.draft, story.draft_language, story.progress = draft, language, percent
+
         with story.writing:  # whoever asks for it meanwhile gets the same one
-            if not story.article:
+            if language not in story.articles:
                 if not self.client.online:
                     return {"ok": False, "reason": "AI offline"}
-                story.progress = 5
-                story.article = write_article(self.client, story, lambda percent: setattr(story, "progress", percent))
-            if story.article:
-                return {"ok": True, "article": story.article}
+                grow("", 5)
+                article = write_article(self.client, story, language, grow)
+                if article:
+                    story.articles[language] = article
+            if language in story.articles:
+                return {"ok": True, "article": story.articles[language]}
         wait = math.ceil(self.client.wait_left())
         if wait:
             return {"ok": False, "reason": f"Gemini quota reached. Try again in about {math.ceil(wait / 60)} min", "retry_after_sec": wait}
         return {"ok": False, "reason": "Gemini gave no usable answer"}
 
     def get_event_article_progress(self, story_id: str) -> Dict[str, Any]:
+        """How far the article is that is being written now, and what of it is there. Nothing of one in another language."""
         story = self._story(story_id)
-        return {"ok": story is not None, "progress": story.progress if story else 0}
-
+        mine = story is not None and story.draft_language == self.language
+        return {"ok": story is not None, "progress": story.progress if mine else 0, "text": story.draft if mine else ""}
     # --- For the page ---------------------------------------------------------------------------------------------
 
     def _show(self) -> None:
         """Builds the list for the page anew. The old one is left as it is: the page may be reading it."""
         self._shown = [
-            {"id": s.id, "ts": s.ts, "source": s.source, "domain": s.domain, "headline": s.headline, "summary": s.summary, "urgency": s.urgency, "sentiment": s.sentiment, "actions": s.actions}
+            {"id": s.id, "ts": s.ts, "source": s.source, "domain": s.domain, **dict(zip(("headline", "summary"), s.words(self.language))), "urgency": s.urgency, "sentiment": s.sentiment, "actions": s.actions}
             for s in self.stories[:SHOWN_STORIES]
         ]
 

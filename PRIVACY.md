@@ -1,6 +1,6 @@
 # TradeBot0 Privacy Policy
 
-**Effective date:** 2026-12-27  
+**Effective date:** 2026-12-28  
 **Developer / Publisher:** will095614  
 **Repository & Contact:** https://github.com/will095614/TradeBot0 | https://github.com/will095614/TradeBot0/issues
 
@@ -10,7 +10,7 @@ TradeBot0 is a local simulated trading app for ETH/USD. It runs on your own devi
 
 Everything TradeBot0 creates during simulation is stored locally on your device:
 
-- **Windows:** `%APPDATA%\TradeBot0\` (settings, optional Gemini API key encrypted with Windows DPAPI, an SQLite database with your simulated trades, the evolution history, and the session to continue from, and rotating log files). Trade journals are saved only when you export one, in the folder you choose. Display choices such as the background and the length of the candles are part of the settings.
+- **Windows:** `%APPDATA%\TradeBot0\` (settings, optional Gemini API key encrypted with Windows DPAPI, an SQLite database with your simulated trades, the evolution history, and the session to continue from, and rotating log files). Trade journals are saved only when you export one, in the folder you choose. Display choices such as the language, the background, and the length of the candles are part of the settings.
 - **Windows, window cache:** `%LOCALAPPDATA%\TradeBot0\` holds what Microsoft Edge WebView2, which draws the window, has compiled for your graphics card, so that the app opens smoothly. The window runs in private mode: cookies, browsing history, and typed text are never written there. Uninstalling removes this folder, and so does **Delete all local data** once the app closes.
 - **Android:** Private app storage (SQLite market/trade history database, strategy evolution history, rotating log files, and temporary exported files cleaned up after sharing/saving), your optional Gemini API key encrypted with Tink AES-256-GCM using Android Keystore, and minimal UI preferences in local WebView storage. Cloud backup (`allowBackup`) and WebView cookies are disabled so local data and keys are not synced to remote backups.
 
@@ -22,7 +22,7 @@ Entering a Google Gemini API key is optional. Without a key, AI news analysis st
 
 If you choose to enter a key:
 - Your key is stored locally only (DPAPI-encrypted on Windows; Android Keystore + Tink AES-256-GCM on Android) and is never sent to the TradeBot0 developer or written into repository files.
-- The app sends your key only to Google's Gemini API (`https://generativelanguage.googleapis.com`) in the `x-goog-api-key` HTTPS request header, together with public market news headlines and summaries for classification and regime analysis. Before a key is saved, Google is asked whether it works. On the first start on Windows this happens as soon as you paste a text that looks like a Google key; anything else is only sent when you press **Check and save**.
+- The app sends your key only to Google's Gemini API (`https://generativelanguage.googleapis.com`) in the `x-goog-api-key` HTTPS request header, together with public market news headlines and summaries for classification, regime analysis, and writing about them in the language you chose. Before a key is saved, Google is asked whether it works. On the first start on Windows this happens as soon as you paste a text that looks like a Google key; anything else is only sent when you press **Check and save**.
 - TradeBot0 does **not** send your local balances, simulated trades, or personal information to Gemini.
 - Requests sent to Google Gemini are governed by Google's Gemini API Terms of Service and Privacy Policy.
 

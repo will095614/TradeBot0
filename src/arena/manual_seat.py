@@ -8,12 +8,15 @@ from __future__ import annotations
 from dataclasses import replace
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Optional
+import logging
 
 from src.arena.broker_sim import BrokerSim
 from src.arena.order import ExecutionReason, FillEvent, OrderSide, OrderTicket, OrderType
 from src.arena.portfolio import PRECISION_CASH, PRECISION_CRYPTO, ZERO, Portfolio, coins
 from src.arena.risk_guard import CAP_ROOM
 from src.competitors.base import CompetitorGenome
+
+logger = logging.getLogger(__name__)
 
 SEAT_ID = "you"
 MAX_LEVERAGE = Decimal("3")
@@ -102,7 +105,8 @@ class ManualSeat:
         fill = broker.submit_order(ticket)
         if fill is None and self.waiting(broker) is None:
             reason = broker.rejection_audit[-1][1]
-            raise OrderRefused("Not enough cash for this size" if "margin" in reason else reason)
+            logger.info("An order by hand was refused: %s", reason)
+            raise OrderRefused("Not enough cash for this size" if "margin" in reason else "The order was not accepted. Change it and try again")
         return fill
 
     def cancel(self, broker: BrokerSim) -> bool:

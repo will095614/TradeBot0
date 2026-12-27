@@ -35,10 +35,10 @@ const SPECIAL = {
   digits(el, v) { roll(el, v); },
   /* Its place on a track: 37 stands at 37% of the width */
   slide(el, v) { const move = el.slide = el.slide || track(el, 'none', 'translateX(100%)'); glide(el, v, (at) => move(at / 100)); },
-  /* Where a part is while it has left the window: [across, down, wait, ms]. Nothing while it is in its place. */
-  away(el, v, was, fresh) { if (fresh && v) el.gone = 1; if (v || el.gone) go(el, v || el.out, v ? 1 : 0); },
+  /* Where a part is while it is not in its place, for example out of the window: [across, down, wait, ms, shape] */
+  away(el, v, was, fresh) { if (fresh && v) el.off = v; if (v || el.off) go(el, v); },
   /* Where a new part comes from, in the same words, or what turns into it (see shape) */
-  from(el, v) { if (v && v.box) become(el, v); else if (v) { el.gone = 1; go(el, v, 0); } },
+  from(el, v) { if (v && v.box) become(el, v); else if (v) { el.off = v; go(el); } },
   /* How much of a circle is drawn. Nothing at 0: the round ends of the line would leave a dot. */
   ring(el, v) { glide(el, v, (at) => { el.setAttribute('stroke-dasharray', `${(at * el.getAttribute('r') * 6.2832).toFixed(1)} 999`); el.setAttribute('visibility', at > 0.002 ? 'visible' : 'hidden'); }); },
   pin(el, v) { el.pin = v; pins.add(el); pinned(el); },
@@ -85,7 +85,7 @@ function drop({ el, view }) {
   if (!leave || calm()) return el.remove();
   el.leaving = true; el.inert = true; el.classList.remove('in');
   if (leave.box) return become(el, leave, () => el.remove());
-  if (leave !== true) return go(el, leave, 1, () => el.remove());
+  if (leave !== true) return go(el, leave, () => el.remove());
   el.classList.add('bye'); setTimeout(() => el.remove(), LEAVE_MS);
 }
 
@@ -178,19 +178,22 @@ function track(el, from, to, { name = 'transform', ...more } = {}) {
   return Object.assign((share) => { way.currentTime = Math.max(0, Math.min(999.99, share * 1000)); }, { end: () => way.cancel() });
 }
 
-/* Takes a part out of the window (to 1) or brings it back to its place (to 0). It moves on the clock, so that
- * its glass, which the picture draws, stays under its words. */
-function go(el, out, to, done) {
-  const from = el.gone || 0, [x, y, wait = 0, ms = 640] = out;
+/* Moves a part from where it is (el.off, measured from its own place) to another place, in the words of away, or
+ * back into its own, as fast as it left. It moves on the clock, so that its glass, which the picture draws, stays
+ * under its words. */
+function go(el, to, done) {
+  const [x0, y0, ...pace] = el.off || [0, 0], [x, y, wait = 0, ms = 640, shape_ = curve] = to || [0, 0, ...pace];
   if (el.halt) el.halt();
   if (el.outward) el.outward.end();
-  el.out = out; el.outward = track(el, '0px 0px', `${x}px ${y}px`, { name: 'translate' }); el.outward(from);
+  const way = el.outward = track(el, `${x0}px ${y0}px`, `${x}px ${y}px`, { name: 'translate' });
   const show = (part) => {
-    el.gone = from + (to - from) * part; el.outward(el.gone); picture.look();
-    if (part === 1 && !to) { el.outward.end(); el.outward = null; }
-    if (part === 1 && done) done();
+    el.off = [x0 + (x - x0) * part, y0 + (y - y0) * part, wait, ms, shape_]; way(part); picture.look();
+    if (part < 1) return;
+    if (!to) { way.end(); el.outward = el.off = null; }
+    if (done) done();
   };
-  if (from === to) show(1); else el.halt = tween(show, ms, wait);
+  way(0);
+  if (x0 === x && y0 === y) show(1); else el.halt = tween(show, ms, wait, shape_);
 }
 /* Something turns into something else: the new one starts with the shape of the old one and grows or shrinks into its
  * own. What is written on it shows once it is nearly there. A pane takes over the glass, and a sheet, which lies over the
@@ -198,7 +201,7 @@ function go(el, out, to, done) {
 function become(el, { el: old, box, glass }, done) {
   if (el.halt) el.halt();
   if (el.outward) { el.outward.end(); el.outward = null; }
-  el.gone = 0; if (el.glass) picture.pass(old, el);
+  el.off = null; if (el.glass) picture.pass(old, el);
   const r = el.getBoundingClientRect(), own = el.glass, mix = (name, part) => own[name].map((v, i) => glass[name][i] + (v - glass[name][i]) * part), whole = own ? null : track(el, '0', '1', { name: 'opacity' });
   const way = el.animate({ transformOrigin: ['0 0', '0 0'], transform: [`translate(${box.left - r.left}px,${box.top - r.top}px) scale(${box.width / r.width},${box.height / r.height})`, 'none'] }, { duration: 1000, fill: 'both' }), words = [...el.children].map((kid) => track(kid, '0', undefined, { name: 'opacity' }));
   way.pause(); el.classList.add('moving'); if (done) el.classList.add('back');
@@ -343,11 +346,11 @@ function holdBetween(e, count, now, pick) {
   });
 }
 
-/* One choice out of a few; the thumb slides to the chosen one, or is dragged there. options: [[value, name], ...] */
+/* One choice out of a few; the thumb slides to the chosen one, or is dragged there. options: [[value, name, more], ...] */
 const choice = (label, now, options, pick, props) => {
   const at = options.findIndex(([v]) => v === now); // -1: something else was typed or dragged
   return h('div.sg', { role: 'group', 'aria-label': label, 'data-none': at < 0, onpointerdown: (e) => holdBetween(e, options.length, at, (to) => pick(options[to][0])), ...props, style: `--n:${options.length};--i:${Math.max(0, at)};${(props && props.style) || ''}` },
-    h('i.th', { 'aria-hidden': 'true' }), options.map(([v, name]) => h('button', { key: v, 'aria-pressed': String(v === now), onclick: () => pick(v) }, name)));
+    h('i.th', { 'aria-hidden': 'true' }), options.map(([v, name, more]) => h('button', { key: v, 'aria-pressed': String(v === now), onclick: () => pick(v), ...more }, name)));
 };
 const toggle = (label, on, flip, props) => h('button.sw', { role: 'switch', 'aria-checked': String(!!on), 'aria-label': label, onclick: flip, onpointerdown: (e) => holdBetween(e, 2, on ? 1 : 0, flip), ...props }, h('i'));
 /* A pane of glass lies on the picture; a sheet comes up over the page */

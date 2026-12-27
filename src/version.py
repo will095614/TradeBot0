@@ -3,7 +3,7 @@ which tests/test_project_files.py checks.
 
 VX.Y.Z: X for a new generation of the app, Y for new features, Z for fixes.
 
-Current release: V4.0.0 (2026-12-27) — A new app: trade by hand against the five bots, a redesigned window and setup, new trading rules and evolution, and half the code.
+Current release: V4.1.0 (2026-12-28) — English, Traditional and Simplified Chinese; articles can be read while they are written; the chart can be adjusted next to an order.
 """
 
-APP_VERSION = "V4.0.0"
+APP_VERSION = "V4.1.0"

@@ -2,7 +2,8 @@
 
 Desktop simulation arena: five paper-trading strategies and the user, who trades by hand, on
 live ETH/USD quotes, with optional Gemini news analysis. Python 3.12 backend, pywebview (Edge WebView2) window,
-plain HTML/CSS/JS frontend. The product UI and docs are English only.
+plain HTML/CSS/JS frontend. The interface speaks English (the default), Traditional and Simplified Chinese; code,
+comments and docs are English only.
 
 ## Project rules (always apply)
 
@@ -40,8 +41,10 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
 - `src/gui/view_model.py`: everything the page is told, once per second
 - `src/gui/assets/`: `app.js` (the page), `trade.js` (joining the bots, the order, how a trade is staged),
   `app.css`, `chart.js`, `daylight.js` (where the sun stands, for the
-  background that follows it: only from the time zone, never a location); shared with the setup window: `glass.js`
-  and `glass.css` (elements, motion, controls), `picture.js` (sky, chart and glass, drawn by the graphics card)
+  background that follows it: only from the time zone, never a location); shared with the setup window: `words.js`
+  (every text in three languages), `glass.js` and `glass.css` (elements, motion, controls), `picture.js` (sky, chart
+  and glass, drawn by the graphics card)
+- `translations/`: privacy policy and terms in Chinese, shown instead of the English ones
 - `src/gui/window_cache.py`: what WebView2 compiled for the graphics card, kept between two starts
 - `installer/window/`: the setup window; `SetupWindow.cs` shows it and runs the hidden installer
 - `TradeBot0_Arena.spec` decides what is packaged, `TradeBot0.iss` how it is installed
@@ -59,6 +62,14 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   never let a failed decryption overwrite the stored value (`tests/test_settings.py`).
 - News and AI text is untrusted. Build elements only with `h()` from `glass.js`, which sets text as
   text; never use `innerHTML` (`tests/test_ui_contract.py`).
+- Every text of the page and of the setup window goes through `tr()` and has a line in `words.js` with both kinds of
+  Chinese. English is the key; `#` tells two meanings of one word apart (`Close#position`). Python speaks English only:
+  its texts for the user are found again by `heard()`, so a new or changed one needs a line in `PYTHON_WORDS`.
+  `tests/test_ui_contract.py` finds missing and left-over lines, and signs of the wrong script.
+- Headlines, summaries and articles exist per language (`told` and `articles` of a `Story`). After a change Gemini is
+  asked once for the stories on the page; their scores never change. Without a key they stay as the source wrote them.
+- The language is chosen first in the setup window, which leaves a note (`setup/language.txt`) that the app takes over
+  once, and later only in Settings. The setup window does not ask when the app has a language already.
 - Everything that moves on the page has a transition, changing numbers roll (`digits()`), and nothing
   is there only for decoration. Keep it that way.
 - Options come from `choice()` and switches from `toggle()` in `glass.js`: both are clicked or dragged,
@@ -71,7 +82,11 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   the window and comes back from there. A new part of the arena needs its own `away`, or it stays in the way.
 - The price stands between Short and Long in the order, and pressing one of them trades. The user wants no plus
   and minus buttons there, and Return in white. The first trade is what takes the user into the ranking; Return
-  leaves all as it was. The clash plays once until the app is closed.
+  leaves all as it was. The clash plays once until the app is closed; after that, Join is the way of Return backwards:
+  the card grows into the order and the chart glides over, nothing else is thrown out of the window (`grow()`).
+- The controls of the chart (length of the candles, scale) stay with it: next to an order they stand at the foot of the
+  window. The scale there has a setting of its own (`fit_ticket`).
+- An article opens line by line while Gemini writes it (`unroll` in `app.js`), and never appears all at once.
 - The card of the user is blurred, with Join in its middle, as long as `locked()` in `trade.js` says so: not
   competing and nothing open. Closing without saving takes the joining back (`take_back_joining` in `dashboard.py`).
 - A card is one button: pressed anywhere it unfolds into its details and folds back when they close (`become()` in

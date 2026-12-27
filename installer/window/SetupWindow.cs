@@ -116,7 +116,8 @@ class SetupWindow : Form
             page.WebMessageReceived += (s, a) => Hear(a.TryGetWebMessageAsString());
             web.ZoomFactor = Width / (double)PageWidth / (GetDpiForWindow(Handle) / 96.0);
             var facts = new Dictionary<string, string>(info);
-            facts["termsText"] = File.ReadAllText(Path.Combine(home, "TERMS.md"), Encoding.UTF8);
+            facts["language"] = Language();
+            foreach (var terms in Directory.GetFiles(home, "TERMS*.md")) facts[Path.GetFileNameWithoutExtension(terms)] = File.ReadAllText(terms, Encoding.UTF8);
             await page.AddScriptToExecuteOnDocumentCreatedAsync("const SETUP = " + json.Serialize(facts) + ";");
             page.Navigate("https://setup.tradebot0/setup.html");
         }
@@ -140,7 +141,8 @@ class SetupWindow : Form
         else if (message == "minimize") WindowState = FormWindowState.Minimized;
         else if (message == "cancel") SetProp(Handle, CancelMark, (IntPtr)1);
         else if (message == "stop waiting") waiting = false;
-        else if (message == "folder") PickFolder();
+        else if (message.StartsWith("title ")) Text = message.Substring(6);
+        else if (message.StartsWith("folder ")) PickFolder(message.Substring(7));
         else if (message == "open") { Process.Start(new ProcessStartInfo(Path.Combine(info["dir"], info["exe"])) { WorkingDirectory = info["dir"] }); Close(); }
         else if (message.StartsWith("start ")) await Run(json.Deserialize<Dictionary<string, object>>(message.Substring(6)));
     }
@@ -197,9 +199,11 @@ class SetupWindow : Form
         {
             // Started from this window on purpose: from the background, the permission
             // prompt of Windows can stay hidden behind a flashing taskbar icon.
+            // It runs with more rights than this window, which might not learn of its end. But it is done
+            // when its own file is gone, so whichever is seen first counts.
             var removing = Launch(info["oldRemover"], "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", info["oldVerb"]);
-            await Watch(info["oldDir"], step++, removing);
-            if (await removing == 0) await Gone(info["oldRemover"]);
+            await Watch(info["oldDir"], step++, Task.WhenAny(removing, Gone(info["oldRemover"], int.MaxValue)));
+            if (!removing.IsCompleted || removing.Result == 0) await Gone(info["oldRemover"], 150);
             if (File.Exists(info["oldRemover"])) return "denied";
             info["oldRemover"] = "";
         }
@@ -212,7 +216,22 @@ class SetupWindow : Form
         copyStep = step;
         int code = await Launch(info["setup"], arguments, "");
         info["dir"] = dir;
-        return code == 0 ? null : GetProp(Handle, CancelMark) != IntPtr.Zero ? "cancelled" : "install";
+        if (code != 0) return GetProp(Handle, CancelMark) != IntPtr.Zero ? "cancelled" : "install";
+        // The app takes its language over from here with its next start (_take_over_language in dashboard.py).
+        try { File.WriteAllText(Path.Combine(dir, "setup", "language.txt"), (string)choice["language"]); }
+        catch (Exception problem) { Trace.WriteLine(problem); }
+        return null;
+    }
+
+    // The language of the app, "" when none was chosen yet.
+    string Language()
+    {
+        try
+        {
+            var settings = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(info["userdata"], "data", "system_config.json"), Encoding.UTF8));
+            return (string)((Dictionary<string, object>)settings["look"])["language"];
+        }
+        catch (Exception problem) { Trace.WriteLine(problem); return ""; }
     }
 
     async Task<string> Remove(bool wipe)
@@ -220,15 +239,14 @@ class SetupWindow : Form
         // The uninstaller goes on from a temporary copy of itself, which waits for this window to
         // close and then clears away the window's folder. So watch the files, not the program.
         await Launch(info["setup"], "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /WINDOW=" + Handle.ToInt64() + (wipe ? " /WIPE=1" : ""), "");
-        await Watch(info["dir"], 0, Gone(info["setup"]));
+        await Watch(info["dir"], 0, Gone(info["setup"], 150));
         return File.Exists(Path.Combine(info["dir"], info["exe"])) ? "remove" : null;
     }
 
-    // Ends when the file is gone, or after 15 seconds.
-    static async Task<int> Gone(string file)
+    // Ends when the file is gone, or after so many tenths of a second.
+    static async Task Gone(string file, int patience)
     {
-        for (int i = 0; i < 150 && File.Exists(file); i++) await Task.Delay(100);
-        return 0;
+        for (int i = 0; i < patience && File.Exists(file); i++) await Task.Delay(100);
     }
 
     // Runs a program. The result is its exit code, or -1 when Windows refused to start it.
@@ -243,7 +261,7 @@ class SetupWindow : Form
     }
 
     // Removing says nothing about its progress, so count the files that are still there.
-    async Task Watch(string dir, int step, Task<int> job)
+    async Task Watch(string dir, int step, Task job)
     {
         int all = await Task.Run(() => Count(dir));
         while (!job.IsCompleted)
@@ -295,13 +313,13 @@ class SetupWindow : Form
         base.OnFormClosing(e);
     }
 
-    void PickFolder()
+    void PickFolder(string title)
     {
         var dialog = (IFileDialog)new FileOpenDialog();
         IShellItem item;
         string path;
         dialog.SetOptions(0x20 | 0x40 | 0x800); // folders only, from the file system, must exist
-        dialog.SetTitle("Choose where to install TradeBot0");
+        dialog.SetTitle(title);
         if (dialog.Show(Handle) != 0) return;
         dialog.GetResult(out item);
         item.GetDisplayName(0x80058000, out path);

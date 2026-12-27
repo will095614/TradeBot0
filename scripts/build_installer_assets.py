@@ -148,6 +148,11 @@ def ico(drawn: dict[int, tuple[bytes, bytes]]) -> bytes:
 SETUP_VIEW = "{ sea: 408, x: 368, r: 34, climb: 112 }"  # VIEW in installer/window/setup.js
 
 
+def splash() -> None:
+    still(ROOT / "src/gui/assets/splash_logo.png", 640, 360, "{ sea: 236, x: 452, r: 26, climb: 90 }", 0.22,
+          '<p style="left:40px;top:46px;font:600 56px/74px Instrument;letter-spacing:-1.8px">TradeBot0</p>')
+
+
 def main() -> int:
     OUT.mkdir(exist_ok=True)
     drawn = draw_logos()
@@ -161,10 +166,9 @@ def main() -> int:
     still(OUT / "wizard-side.png", 534, 1022, "{ sea: 720, x: 267, r: 58, climb: 150 }", 1, (
         '<p style="left:48px;top:62px;font:600 62px/80px Instrument">TradeBot0</p>'
         '<p style="left:50px;top:152px;font-size:26px;line-height:36px">Five trading bots and you,<br>with virtual money</p>'))
-    # Shown by Windows before Python has started. The app's opening screen goes on from here.
-    still(ROOT / "src/gui/assets/splash_logo.png", 640, 360, "{ sea: 236, x: 452, r: 26, climb: 90 }", 0.22, (
-        '<p style="left:40px;top:46px;font:600 56px/74px Instrument;letter-spacing:-1.8px">TradeBot0</p>'
-        '<p style="left:43px;top:126px;font-size:18px">Opening</p>'))
+    # Shown by Windows before Python has started, so before anybody knows the language: only the name. The app's opening
+    # screen goes on from here.
+    splash()
     print("Wrote", ", ".join(sorted(p.name for p in OUT.iterdir())))
     return 0
 
