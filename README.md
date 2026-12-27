@@ -125,7 +125,7 @@ Five strategies, AI intelligence, and self-evolution — all waiting for you in 
 
 Available now, for Windows 10 / Windows 11 (64-bit). Download the installer, install it, and start; a Google Gemini API key is optional.
 
-**New in V4.0.0:** You can take a sixth seat and trade by hand against the five strategies. The app and its setup are redesigned, and the strategies trade and evolve by new rules. The slides and tables above describe the earlier rules, which the Android app still uses; the current ones are in the [README of the Windows branch](https://github.com/will095614/TradeBot0/tree/TradeBot0-For-Windows#five-strategies).
+**New in V4.1.0:** The app and its setup speak English, Traditional Chinese, and Simplified Chinese; you choose when the setup starts. Since V4.0.0 you can also take a sixth seat and trade by hand against the five strategies, the app and its setup are redesigned, and the strategies trade and evolve by new rules. The slides and tables above describe the earlier rules, which the Android app still uses; the current ones are in the [README of the Windows branch](https://github.com/will095614/TradeBot0/tree/TradeBot0-For-Windows#five-strategies).
 
 Source code and development: [TradeBot0-For-Windows](https://github.com/will095614/TradeBot0/tree/TradeBot0-For-Windows) .
 
@@ -141,7 +141,7 @@ Source code and development: [TradeBot0-For-Android](https://github.com/will0956
 
 ### Windows
 
-1. Download [TradeBot0Setup-V4.0.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.0.0.exe) and run the installer.
+1. Download [TradeBot0Setup-V4.1.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.1.0.exe) and run the installer. It asks for your language first.
 2. The installer is not commercially code-signed, so Windows SmartScreen may show a prompt. Click "More info" and choose "Run anyway" to continue.
 3. On first launch, add your Google Gemini API key or go on without one, choose a background, and you are ready to go.
 
