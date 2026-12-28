@@ -747,8 +747,8 @@ def test_bots_and_waiting_orders_fly_from_their_cards(app):
 
 
 @pytest.mark.parametrize("width, height, language", [
-    (960, 640, "en"), (1100, 700, "en"), (1240, 700, "en"), (1366, 688, "en"), (1536, 784, "en"), (1660, 900, "en"), (2048, 1070, "en"), (2560, 1360, "en"),
-    (960, 640, "zh-Hant"), (1366, 688, "zh-Hans"), (2048, 1070, "zh-Hant"),
+    (960, 640, "en"), (1100, 700, "en"), (1280, 649, "en"), (1366, 697, "en"), (1536, 793, "en"), (1660, 900, "en"), (1920, 1009, "en"), (2048, 1082, "en"), (2560, 1369, "en"),
+    (960, 640, "zh-Hant"), (1280, 649, "zh-Hans"), (1536, 793, "zh-Hant"), (1920, 1009, "zh-Hant"),
 ])
 def test_the_order_fits_next_to_the_chart(app, width, height, language):
     """With the controls of the chart, which stand at the foot of the window then."""
@@ -801,7 +801,7 @@ def _out_of_the_window(places: dict, width: int, height: int) -> dict[str, str]:
     return {name: "left" if right <= 0 else "right" if left >= width else "down" if top >= height else "" for name, (left, top, right, _) in places.items()}
 
 
-@pytest.mark.parametrize("width, height", [(1366, 768), (2048, 1070)])
+@pytest.mark.parametrize("width, height", [(1536, 793), (1920, 1009)])
 def test_the_eye_leaves_only_the_chart_and_the_price(app, width, height):
     _start_with_market_data(app)
     _open_trades(app)
@@ -993,58 +993,163 @@ def test_digits_and_beads_turn_to_their_new_value(lively):
 
 # --- Window sizes ----------------------------------------------------------------
 
-# From the smallest the window allows to a large screen; 1366x688 is a small laptop
-# without title bar and taskbar, 2048x1070 a 2560 pixel screen at 125%.
-WINDOW_SIZES = ((960, 640), (1100, 700), (1239, 800), (1280, 640), (1366, 688), (1366, 720), (1536, 784), (1560, 900), (1660, 900), (1707, 930), (1920, 1000), (2048, 1070), (2560, 1360))
+# What the page has of a full HD screen, which most people use, at 100, 125, 150 and 175% of Windows: without title bar and
+# taskbar, and all of it (F11).
+FULL_HD = ((1920, 1009), (1920, 1080), (1536, 793), (1536, 864), (1280, 649), (1280, 720), (1097, 546), (1097, 617))
+# From the smallest the window allows to a large screen. Between them the layout changes at 1300 and 1660 across, and at 780 and 900 down.
+WINDOW_SIZES = (
+    (960, 640), (1100, 700), (1299, 800), (1300, 780), (1366, 697), (1366, 768), (1440, 829), (1536, 889), (1600, 829), (1659, 940), (1660, 900),
+    (1680, 979), (1707, 889), (1707, 960), (1800, 900), (2048, 1082), (2560, 1009), (2560, 1369),
+)
 LAYOUT_PROBLEMS_JS = """() => {
-  const seen = (el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden', box = (el) => el.getBoundingClientRect(), problems = [];
-  const name = (el) => el.getAttribute('aria-label') || el.textContent.trim().slice(0, 30);
-  const buttons = [...document.querySelectorAll('.shell button:not(.pick, .mark, .hd, [inert] *)')].filter(seen);
-  for (const b of buttons) {
-    const r = box(b), scrolls = b.closest('.sc');
-    if (!scrolls && (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)) problems.push('outside the window: ' + name(b));
-    if (!scrolls) { const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !(b.contains(hit) || hit.contains(b))) problems.push('covered: ' + name(b)); }
+  const found = new Set(), box = (el) => el.getBoundingClientRect(), say = (what, ...who) => found.add(what + ': ' + who.join(' | '));
+  const meet = (a, b, by = 2) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > by && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > by;
+  const sheets = [...document.querySelectorAll('.o')], sheet = (el) => el.closest('.o');
+  const seen = (el) => !el.closest('.veiled, .bye, .pick, .scrim') && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && (sheet(el) || !document.querySelector('.dialog'));
+  const name = (el) => (el.matches('.nowat') ? 'the newest price' : el.getAttribute('aria-label') || el.textContent.trim() || el.className).slice(0, 40), under = (r, el) => sheets.some((s) => s !== sheet(el) && !sheet(el) && meet(r, box(s), 0));
+
+  /* Every word on the page and where it is. Digits are wheels: their own size without the room above and below them. */
+  const words = [], add = (el, text, rects) => {
+    if (!seen(el)) return;
+    const views = [el.closest('.title'), el.closest('.sc, .standings, .activity, .rows')].filter(Boolean).map(box); // what they show of it
+    const shown = rects.filter((r) => r.width > 0.6 && views.every((v) => r.bottom > v.top + 2 && r.top < v.bottom - 2) && !under(r, el));
+    if (shown.length) words.push({ el, text, rects: shown, pane: el.closest('.g, .o') });
+  };
+  const walk = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement, text = walk.currentNode.data.trim(), range = document.createRange();
+    if (!text || el.closest('.od')) continue;
+    range.selectNodeContents(walk.currentNode);
+    const rects = [...range.getClientRects()];
+    add(el, text, rects);
+    if (seen(el) && el.matches('.nth, .ck span, .equity, .held *, .money *, .levels *, .facts *, .state *, .place *, .three *, .meter *, .standings *, .ends *, .foot *, .sg *, .topics *, .averages *, .evo *, .nav, .h2, h3') && new Set(rects.filter((r) => r.width > 1).map((r) => Math.round(r.top / 4))).size > 1) say('breaks into lines', text);
+    const cut = el.closest('.cut'); if (cut && seen(el) && cut.scrollWidth > cut.clientWidth) say('cut off', cut.textContent);
   }
-  for (const seat of document.querySelectorAll('.seat')) for (const el of seat.querySelectorAll('.body > div, .body > div > *')) if (seen(el) && box(el).height && (box(el).bottom > box(seat).bottom + 1 || box(el).right > box(seat).right + 1)) problems.push('off its card: ' + name(seat) + ', ' + name(el));
-  for (const name of document.querySelectorAll('.seat .top h3')) if (seen(name) && name.scrollWidth > name.clientWidth) problems.push('name cut off: ' + name.textContent);
-  const [head, chart] = ['.quote, .head > div', '.chart'].map((s) => box(document.querySelector(s)));
-  const place = document.querySelector('.place'); if (place && seen(place) && box(place).left < head.right) problems.push('place over the price');
-  if (chart.height < 150) problems.push('chart only ' + chart.height + ' high');
-  return problems;
+  document.querySelectorAll('.od').forEach((el) => { const r = box(el), air = r.height * 0.2; add(el, el.getAttribute('aria-label') || el.shown, [new DOMRect(r.left, r.top + air, r.width, r.height - 2 * air)]); });
+  words.forEach((a, i) => words.slice(0, i).forEach((b) => { if (sheet(a.el) === sheet(b.el) && a.rects.some((r) => b.rects.some((q) => meet(r, q)))) say('words on words', b.text, a.text); }));
+
+  const panes = [...document.querySelectorAll('.g, .o')].filter((el) => seen(el) && box(el).width);
+  panes.forEach((p, i) => {
+    const r = box(p);
+    if (r.left < 8 || r.top < 8 || r.right > innerWidth - 8 || r.bottom > innerHeight - 8) say('too near to the edge of the window', name(p));
+    panes.slice(0, i).forEach((q) => { if (!sheet(p) === !sheet(q) && !p.contains(q) && !q.contains(p) && meet(r, box(q), 0)) say('pane on pane', name(q), name(p)); });
+    words.forEach((w) => { if (!sheet(p) === !sheet(w.el) && !p.contains(w.el) && w.rects.some((q) => meet(q, r))) say('words behind a pane', w.text, name(p)); });
+  });
+  for (const { el, text, rects, pane } of words) if (pane) { const p = box(pane), scroll = el.closest('.sc, .standings, .activity, .rows'); if (rects.some((r) => r.left < p.left + 4 || r.right > p.right - 4 || !scroll && (r.top < p.top + 2 || r.bottom > p.bottom - 2))) say('out of its pane', text, name(pane)); }
+
+  for (const el of document.querySelectorAll('#app :is(button, input, .sg, .tb, .bd, svg)')) {
+    if (!seen(el) || !box(el).width || el.matches('.curve') || el.closest('.sc, .rows')) continue;
+    const r = box(el), pane = el.parentElement.closest('.g, .o'), p = pane && box(pane), scroll = el.closest('.standings, .activity');
+    if (scroll && r.top > box(scroll).bottom - 2) { say('has to be scrolled to', name(el)); continue; }
+    if (p && (r.left < p.left || r.right > p.right + 0.5 || r.top < p.top || r.bottom > p.bottom + 0.5)) say('leaves its pane', name(el), name(pane));
+    if (!el.matches('button:not(.mark, .hd, [inert] *)') || el.closest('.sg') || under(r, el)) continue;
+    const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if (!hit || !(el.contains(hit) || hit.contains(el))) say('cannot be reached', name(el), hit ? name(hit) : 'outside the window');
+  }
+  const chart = document.querySelector('.chart'); if (chart && box(chart).height < Math.min(200, innerHeight * 0.21)) say('chart only so high', box(chart).height);
+  return [...found];
 }"""
+SETTLED_JS = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 30))))"
+
+
+def _what_does_not_fit(page, sizes, *states: str) -> dict[str, list[str]]:
+    """Looks at the page in each window size, and in each of these states: a tab of the side panel, or the page as it is."""
+    problems = {}
+    for width, height in sizes:
+        page.set_viewport_size({"width": width, "height": height})
+        for state in states or ("",):
+            page.evaluate("(tab) => set({ ...(tab && { tab }), side: !!tab && isNarrow() })", state)
+            page.evaluate(SETTLED_JS)
+            found = page.evaluate(LAYOUT_PROBLEMS_JS)
+            if found:
+                problems[f"{width}x{height} {state}"] = found
+    return problems
+
+
+def _listed(problems: dict[str, list[str]]) -> str:
+    return "\n".join(f"{where}\n    " + "\n    ".join(found) for where, found in problems.items())
+
+
+def _at_the_limits(app) -> None:
+    """The page hears of the longest numbers and names there can be, whatever the engine has."""
+    state = json.loads(json.dumps(app.dash._bridge.get_state_delta(True)))
+    for place, seat in enumerate((*state["strategies"], state["you"])):
+        seat.update(equity=101234.56 - place * 1111, roi_pct=-12.34, max_dd_pct=14.8, win_rate_pct=100.0, closed_trades=12)
+        if seat["side"]:
+            seat.update(qty=12.3456, unrealized_pnl=-12345.67)
+        seat["intent"] = "Skipped a signal: the hourly trend points the other way"
+    you, ahead = state["you"], next(s for s in state["strategies"] if s["id"] == "comp_trail")
+    you["equity"], ahead["equity"] = 104812.77, 117158.44
+    state["quote"]["change_24h_pct"], state["generation"], state["direction"]["blocked_today"] = -12.34, 128, 24
+    state["events"] = [{**story, "headline": "A headline that is long enough for three lines of the narrow panel at the side of the window, and that ends somewhere after them"} for story in state["events"]]
+    app.stubs["get_state_delta"] = state
 
 
 @pytest.mark.parametrize("language", ["en", "zh-Hant"])
 def test_the_covered_card_fits_at_every_window_size(app, language):
     _start_with_market_data(app, joined=False, language=language)
     page, problems = app.open(), {}
-    for width, height in WINDOW_SIZES:
-        page.set_viewport_size({"width": width, "height": height})
-        page.wait_for_timeout(120)
-        found = page.evaluate(LAYOUT_PROBLEMS_JS) + page.evaluate("""() => { const card = document.querySelector('.seat.you').getBoundingClientRect(); return [...document.querySelectorAll('.lock > *')].filter((el) => { const r = el.getBoundingClientRect(); return r.top < card.top + 3 || r.bottom > card.bottom - 3 || r.left < card.left + 8 || r.right > card.right - 8; }).map((el) => 'no room for ' + el.textContent); }""")
+    for width, height in (*FULL_HD, *WINDOW_SIZES):
+        found = _what_does_not_fit(page, [(width, height)]).get(f"{width}x{height} ", []) + page.evaluate("""() => { const card = document.querySelector('.seat.you').getBoundingClientRect(); return [...document.querySelectorAll('.lock > *')].filter((el) => { const r = el.getBoundingClientRect(); return r.top < card.top + 3 || r.bottom > card.bottom - 3 || r.left < card.left + 8 || r.right > card.right - 8; }).map((el) => 'no room for ' + el.textContent); }""")
         if found:
             problems[f"{width}x{height}"] = found
-    assert problems == {}
+    assert not problems, _listed(problems)
 
 
+@pytest.mark.parametrize("sizes", [FULL_HD, WINDOW_SIZES[:9], WINDOW_SIZES[9:]], ids=["full HD", "small", "large"])
 @pytest.mark.parametrize("price, language", [("3106.60", "en"), ("12345.67", "en"), ("12345.67", "zh-Hant"), ("12345.67", "zh-Hans")])
-def test_everything_fits_at_every_window_size(app, price, language):
+def test_everything_fits_at_every_window_size(app, price, language, sizes):
+    """Somebody competes and holds something, like the bots. Every tab of the side panel is looked at, and it shows all six seats."""
     _start_with_market_data(app, language=language)
-    app.dash.engine.live_orders_enabled = True
+    _with_news(app, 3)
+    _open_trades(app)
     app.tick(float(price))
     assert app.dash._bridge.place_order({"side": -1, "qty": 3.1234, "leverage": 2, "stop": float(price) * 1.01, "target": float(price) * 0.98})["ok"]
-    page = app.open()
-    problems = {}
-    for width, height in WINDOW_SIZES:
-        page.set_viewport_size({"width": width, "height": height})
-        page.wait_for_timeout(120)
-        found = page.evaluate(LAYOUT_PROBLEMS_JS)
-        if found:
-            problems[f"{width}x{height}"] = found
-    assert problems == {}
+    if price != "3106.60":
+        _at_the_limits(app)
+    problems = _what_does_not_fit(app.open(), sizes, "trades", "standings", "activity")
+    assert not problems, _listed(problems)
 
 
-@pytest.mark.parametrize("width, height", [(960, 640), (2048, 1070)])
+@pytest.mark.parametrize("language", ["en", "zh-Hant"])
+def test_a_waiting_order_and_idle_bots_fit(app, language):
+    _start_with_market_data(app, language=language)
+    app.dash.engine.live_orders_enabled = True
+    assert app.dash._bridge.place_order({"side": 1, "qty": 3.1234, "leverage": 2, "limit": 3001.25})["ok"]
+    for bot in app.dash.engine.bots:
+        app.dash.engine.intents[bot.portfolio_id] = "Skipped a signal: the hourly trend points the other way"
+    app.dash.engine.publish()
+    problems = _what_does_not_fit(app.open(), (*FULL_HD, *WINDOW_SIZES))
+    assert not problems, _listed(problems)
+
+
+@pytest.mark.parametrize("language", ["en", "zh-Hant", "zh-Hans"])
+def test_the_news_and_what_opens_over_the_page_fit(app, language):
+    """On full HD screens and in the smallest window: the news with its panels, evolution, settings, details and questions."""
+    _start_with_market_data(app, language=language)
+    _with_news(app, 6, "A headline that needs more than one line, number {}")
+    _open_trades(app)
+    assert app.dash._bridge.place_order({"side": 1, "qty": 3.1234, "leverage": 2, "stop": 3010, "target": 3110})["ok"]
+    page, problems = app.open(), {}
+    places = {
+        "news": "visit('news')", "news, panels": "set({ view: 'news', open: '', side: isNarrow() })", "evolution": "open('evolution', { view: 'arena', side: false })",
+        **{f"settings, {tab}": f"open('settings', {{ settings: '{tab}' }})" for tab in ("ai", "look", "language", "data")},
+        **{f"details of {seat}": f"open('seat', {{ seat: '{seat}' }})" for seat in ("comp_trail", "comp_vwap", "you")},
+        **{f"question, {name}": f"ask('{name}')" for name in ("exit", "wipe", "offline")}, "commands": "open('find', { find: '' })",
+    }
+    for place, way in places.items():
+        page.evaluate(f"() => {{ {way}; }}")
+        page.wait_for_timeout(100)
+        for width, height in (*FULL_HD, (960, 640)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.evaluate(SETTLED_JS)
+            found = page.evaluate(LAYOUT_PROBLEMS_JS)
+            if found:
+                problems[f"{place}, {width}x{height}"] = found
+    assert not problems, _listed(problems)
+
+
+@pytest.mark.parametrize("width, height", [(960, 640), (1536, 793), (1920, 1009)])
 def test_every_dialog_fits_and_is_on_top(app, width, height):
     _start_with_market_data(app)
     page = app.open()
@@ -1299,7 +1404,7 @@ TRACKS_JS = """() => {
 }"""
 
 
-@pytest.mark.parametrize("width, height, language", [(960, 640, "en"), (1366, 688, "en"), (2048, 1070, "en"), (960, 640, "zh-Hant"), (2048, 1070, "zh-Hans")])
+@pytest.mark.parametrize("width, height, language", [(960, 640, "en"), (1536, 793, "en"), (1920, 1009, "en"), (1280, 649, "zh-Hant"), (1920, 1009, "zh-Hans")])
 def test_no_bead_or_thumb_covers_what_is_beside_its_track(app, width, height, language):
     _start_with_market_data(app, language=language)
     _with_news(app, 3)
@@ -1359,7 +1464,7 @@ CHART_LABELS_JS = """() => {
 }"""
 
 
-@pytest.mark.parametrize("width, height", [(960, 640), (2048, 1070)])
+@pytest.mark.parametrize("width, height", [(960, 640), (1280, 649), (1536, 793), (1920, 1009), (2048, 1082)])
 def test_nothing_on_the_chart_covers_a_label(app, width, height):
     """Four bots enter within a few minutes, two of them in the same second."""
     _start_with_market_data(app)

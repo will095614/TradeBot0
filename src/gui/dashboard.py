@@ -15,6 +15,7 @@ import webbrowser
 
 from src import paths
 from src.data.live_engine import LiveArenaEngine
+from src.gui import window_size
 from src.gui.window_cache import WindowCache
 from src.intelligence.config_manager import ALLOWED_GEMINI_MODELS, LANGUAGES, ConfigManager
 from src.intelligence.gemini_client import GeminiClient
@@ -269,7 +270,7 @@ class _ArenaBridgeApi:
     # The window
 
     def toggle_fullscreen(self) -> None:
-        self._dashboard.window.toggle_fullscreen()
+        self._dashboard.toggle_fullscreen()
 
     def cancel_shutdown_prompt(self) -> None:
         self._dashboard.asked_to_close = False
@@ -306,6 +307,7 @@ class ArenaDashboard:
         self.engine = self._new_engine()
         self.window: Any = None
         self.window_cache = WindowCache(paths.window_cache_dir())
+        self._before_full_screen: Optional[window_size.Placement] = None
         self.asked_to_close = False  # the page shows the question whether to save
         self._leaving = False
         self._lock = threading.Lock()
@@ -413,7 +415,18 @@ class ArenaDashboard:
         browser = sys.modules.get("webview.platforms.edgechromium")
         if browser is not None:
             self.window_cache.keep(browser)
+        self.window.maximize()  # Windows does not always do so by itself
         bring_to_front(WINDOW_TITLE)
+
+    def toggle_fullscreen(self) -> None:
+        """The whole screen, and back. pywebview leaves a window that was maximized as a plain one of the same size,
+        which its button cannot make smaller, so how the window was is kept here."""
+        window, handle = self.window.native, self.window.native.Handle.ToInt32()
+        if not window.is_fullscreen:
+            self._before_full_screen = window_size.placement(handle)
+        self.window.toggle_fullscreen()
+        if not window.is_fullscreen and self._before_full_screen is not None:
+            window_size.put_back(handle, self._before_full_screen)
 
     def run(self) -> None:
         """Shows the window and returns when it has closed."""
@@ -422,8 +435,8 @@ class ArenaDashboard:
         if self.config_manager.is_set_up():
             self.engine.start_live_loop()
         self.window = webview.create_window(
-            WINDOW_TITLE, html=HTML_TEMPLATE, js_api=self._bridge, width=1540, height=940, min_size=(960, 640), maximized=True,
-            background_color="#22364A", text_select=True,
+            WINDOW_TITLE, html=HTML_TEMPLATE, js_api=self._bridge, maximized=True, background_color="#22364A", text_select=True,
+            **window_size.that_fits(window_size.room_on_screen()),
         )
         self.window.events.shown += self._on_shown
         self.window.events.closing += self._on_closing

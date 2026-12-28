@@ -1,5 +1,6 @@
 """What the page can call, and how the app is left and emptied. No window is opened."""
 from decimal import Decimal as D
+from types import SimpleNamespace
 import csv
 import json
 import logging
@@ -281,6 +282,22 @@ def test_leaving_without_saving_after_deleting_everything_leaves_no_settings(app
     app.window = Window()
     leave(app, save=False)
     assert not app.config_manager.config_file.exists()
+
+
+def test_full_screen_leaves_the_window_as_it_was(app, api, monkeypatch):
+    """pywebview alone would leave a maximized window as a plain one of the same size, which its button cannot make smaller."""
+    steps, native = [], SimpleNamespace(Handle=SimpleNamespace(ToInt32=lambda: 77), is_fullscreen=False)
+
+    def toggle():
+        native.is_fullscreen = not native.is_fullscreen
+        steps.append("all of the screen" if native.is_fullscreen else "plain window")
+
+    app.window.native, app.window.toggle_fullscreen = native, toggle
+    monkeypatch.setattr(module.window_size, "placement", lambda handle: steps.append(f"look at {handle}") or "maximized")
+    monkeypatch.setattr(module.window_size, "put_back", lambda handle, before: steps.append(f"{handle} is {before} again"))
+    api.toggle_fullscreen()
+    api.toggle_fullscreen()
+    assert steps == ["look at 77", "all of the screen", "plain window", "77 is maximized again"]
 
 
 def test_the_window_asks_first_and_closes_at_the_second_try(app, trading):

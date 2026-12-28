@@ -549,7 +549,7 @@ Waits for a stretch from \${0} | 等價格遠離 \${0} | 等价格远离 \${0}
 Skipped a signal: {0} | 略過一個訊號：{0} | 跳过一个信号：{0}
 prices move sideways | 行情橫盤 | 行情横盘
 the hourly trend points the other way | 小時趨勢的方向相反 | 小时趋势的方向相反
-the news point the other way | 新聞的方向相反 | 新闻的方向相反
+the news points the other way | 新聞的方向相反 | 新闻的方向相反
 fees would eat too much of it | 手續費會吃掉太多獲利 | 手续费会吃掉太多利润
 Opened long {0} ETH at {1} | 開多 {0} ETH，價格 {1} | 开多 {0} ETH，价格 {1}
 Opened short {0} ETH at {1} | 開空 {0} ETH，價格 {1} | 开空 {0} ETH，价格 {1}

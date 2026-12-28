@@ -129,7 +129,7 @@ class LiveTradingMixin(Engine):
         pid, side = bot.portfolio_id, OrderSide.BUY if setup.side > 0 else OrderSide.SELL
         objection = self._trend_objection(setup.side) if RULES[pid].filtered else ""
         if not objection and not self.macro_commander.allows(side):
-            objection = "the news point the other way"
+            objection = "the news points the other way"
             self.macro_commander.record_strategy_action(pid, f"Wanted to go {_way(setup.side)}, stopped by the news")
         if not objection and cost_in_r(float(price), setup.stop) > MAX_COST_R:
             objection = "fees would eat too much of it"

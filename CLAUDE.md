@@ -45,7 +45,8 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   (every text in three languages), `glass.js` and `glass.css` (elements, motion, controls), `picture.js` (sky, chart
   and glass, drawn by the graphics card)
 - `translations/`: privacy policy and terms in Chinese, shown instead of the English ones
-- `src/gui/window_cache.py`: what WebView2 compiled for the graphics card, kept between two starts
+- `src/gui/window_cache.py`: what WebView2 compiled for the graphics card, kept between two starts; `window_size.py`: how
+  large the window is on this screen, and how it comes back from full screen
 - `installer/window/`: the setup window; `SetupWindow.cs` shows it and runs the hidden installer
 - `TradeBot0_Arena.spec` decides what is packaged, `TradeBot0.iss` how it is installed
 
@@ -91,6 +92,10 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   competing and nothing open. Closing without saving takes the joining back (`take_back_joining` in `dashboard.py`).
 - A card is one button: pressed anywhere it unfolds into its details and folds back when they close (`become()` in
   `glass.js`). Its rim lights up for a moment only; no card stays lit.
+- Most users have a full HD screen (1920x1080). The page gets 1920x1009 of it, or 1536x793 and 1280x649 at 125 and 150% in
+  Windows, not the size of the developer's own window: look at these three first, in all three languages. Panels and cards
+  go by the room they have themselves (`@container` in `app.css`); the size at which the side panels go behind a button is
+  also in `narrow` in `app.js`. `FULL_HD` and `WINDOW_SIZES` in `tests/test_ui_browser.py` are the sizes that are tested.
 - The water below the live chart is still: the user wants no waves there. Only the opening, the first start, the
   setup window and the sunrise of the clash have waves.
 - Gemini models are listed once, in `config_manager.py` and `MODELS` in `app.js`. The last one is the light

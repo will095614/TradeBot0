@@ -52,6 +52,13 @@ def test_installer_shows_the_current_terms():
     assert r"InfoBeforeFile=installer\terms.rtf" in ISS
 
 
+def test_the_terms_have_the_same_hash_on_every_pc():
+    """Else an update says that the terms changed when only the ends of their lines did."""
+    assert "#define TermsHash GetSHA256OfFile(\"TERMS.md\")" in ISS
+    assert b"\r" not in (ROOT / "TERMS.md").read_bytes()
+    assert "TERMS.md text eol=lf" in (ROOT / ".gitattributes").read_text(encoding="utf-8")
+
+
 def test_installer_packages_what_the_spec_builds():
     spec = (ROOT / "TradeBot0_Arena.spec").read_text(encoding="utf-8")
     assert spec.count("name='TradeBot0_Arena'") == 2  # the exe and its folder

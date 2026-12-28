@@ -81,7 +81,7 @@ const dollars = (v, digits_ = 0) => sign(v) + '$' + num(Math.abs(v), digits_);
 const tone = (v) => v > 0.004 ? 'var(--up)' : v < -0.004 ? 'var(--down)' : 'inherit';
 const two = (v) => String(Math.floor(v)).padStart(2, '0');
 const span = (sec) => `${two(sec / 3600)}:${two(sec % 3600 / 60)}:${two(sec % 60)}`;
-const eth = (v) => num(v, v < 1 ? 4 : 2, 0) + ' ETH';
+const coins = (v) => num(v, v < 1 ? 4 : 2, 0), eth = (v) => coins(v) + ' ETH';
 function ago(ts) {
   const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)), hours = Math.round(m / 60), days = Math.round(m / 1440);
   return m < 1 ? tr('just now') : m < 60 ? tr('{0} min ago', m) : m < 1440 ? tr(hours > 1 ? '{0} hours ago' : '1 hour ago', hours) : tr(days > 1 ? '{0} days ago' : '1 day ago', days);
@@ -98,7 +98,7 @@ const field = () => ranked().filter((r) => S.look.compete || r.id !== 'you');
 /* Seats with the same equity share a place. 0: not in the ranking */
 function nth(id) { const seats = field(), mine = seats.find((r) => r.id === id); return mine ? seats.filter((r) => r.equity > mine.equity + 0.005).length + 1 : 0; }
 const placeOf = (id) => { const n = nth(id); return n ? tr(['1st', '2nd', '3rd', '4th', '5th', '6th'][n - 1]) : ''; };
-const bead = (id, size = 28, props) => h('span.bd', { 'aria-hidden': 'true', style: `--z:${size}px;--c:${SEATS[id].color}`, ...props }, signOf(id));
+const bead = (id, wide = 28, props) => h('span.bd', { 'aria-hidden': 'true', style: `${wide ? `--z:${wide}px;` : ''}--c:${SEATS[id].color}`, ...props }, signOf(id)); // 0: as wide as the styles say
 
 shade('gloss', 56, 56, (c) => { c.fillStyle = stops(c.createRadialGradient(19, 13.4, 0, 19, 13.4, 56.4), { 0: white(0.96), 0.07: white(0.96), 0.17: white(0.3), 0.4: white(0) }); c.fillRect(0, 0, 56, 56); });
 shade('pearl', 20, 12, (c) => { c.fillStyle = stops(c.createRadialGradient(6.8, 2.9, 0, 6.8, 2.9, 16), { 0: '#fff', 0.12: '#fff', 0.4: 'rgba(245,252,253,.8)', 1: '#DDF1F5' }); c.fillRect(0, 0, 20, 12); });
@@ -133,7 +133,8 @@ function unfold(id) { const card = cardOf(id); open('seat', { seat: id, lit: { i
 
 function seatCard(row, i = 5) {
   const { color } = SEATS[row.id], name = nameOf(row.id), you = row.id === 'you', { side } = row, order = you && row.order, cover = you && locked();
-  const near = row.stop_loss, far = row.take_profit, holds = order ? tr(order.side > 0 ? 'Limit long {0}' : 'Limit short {0}', eth(order.qty)) : side ? tr(side > 0 ? 'Long {0}' : 'Short {0}', eth(row.qty)) : tr(row.stopped ? 'Stopped after a 15% loss' : 'No position');
+  const near = row.stop_loss, far = row.take_profit, much = (v) => h('span', null, coins(v), h('span.eth', null, ' ETH'));
+  const holds = order ? tr(order.side > 0 ? 'Limit long {0}' : 'Limit short {0}', much(order.qty)) : side ? tr(side > 0 ? 'Long {0}' : 'Short {0}', much(row.qty)) : tr(row.stopped ? 'Stopped after a 15% loss' : 'No position');
   return pane('article.seat', you ? GLASS.you : GLASS.seat, { key: row.id, away: S.scene && !(you && S.shrink) && DOWN[i], from: you ? S.shrink : null, class: `g seat${you ? ' you' : ''}${you && ordering() && S.grow.box ? ' aside' : ''}`, 'data-id': row.id, 'aria-label': you ? tr('Your seat') : name },
     !you && chartOf(row, color, { class: 'a curve', 'aria-hidden': 'true' }, '.2', 2),
     !cover && h('button.a.pick', { key: 'pick', 'aria-label': you ? tr('Your details') : tr('{0} details', name), 'aria-haspopup': 'dialog', onclick: () => unfold(row.id), flash: S.lit && S.lit.id === row.id ? S.lit : null, style: `--c:${color}` }),
@@ -168,7 +169,7 @@ function head() {
       h('div.r.state', null, h('span.w', null, 'ETH/USD'), h('span.r.m', { style: 'gap:8px' }, h('i.dot', { style: `background-color:${isOffline() ? 'var(--down)' : D.paused ? '#FFD873' : 'var(--up)'}` }), tr(isOffline() ? 'No connection' : D.paused ? 'Paused, paper trading' : 'Live, paper trading')), h('span.m', null, new Date().toTimeString().slice(0, 8))),
       h('div.price', null, q.price ? digits(num(q.price)) : h('span.none', null, tr('No price yet'))),
       q.price > 0 && h('div.r.facts', null, h('span.w', { style: `color:${q.change_24h_pct >= 0 ? 'var(--up)' : '#FFC2AB'}` }, tr('{0} in 24 hours', digits(percent(q.change_24h_pct)))),
-        [['Bid', q.bid], ['Ask', q.ask]].map(([name, v]) => h('span.r.ba', { key: name }, h('span.m', null, tr(name)), h('span.w', null, digits(num(v))))),
+        h('span.r.ba', null, [['Bid', q.bid], ['Ask', q.ask]].map(([name, v]) => h('span.r', { key: name }, h('span.m', null, tr(name)), h('span.w', null, digits(num(v)))))),
         q.high_24h > 0 && h('span.r.range', { role: 'img', 'aria-label': tr('Price inside the 24 hour range, {0} to {1}', num(q.low_24h, 0), num(q.high_24h, 0)) }, num(q.low_24h, 0), h('span.tb', null, h('i.bb', { slide: q.high_24h > q.low_24h ? share((q.price - q.low_24h) / (q.high_24h - q.low_24h) * 100) : 50 })), num(q.high_24h, 0)))),
     mine >= 0 && next && h('section.v.e.place.in', { key: 'place', leave: true, away: S.scene && UP, 'aria-label': tr('Your place') }, h('span.m', null, tr('Your place')), h('span.big', { swap: mine }, tr('{0} of {1}', placeOf('you'), all.length, nth('you'))), h('span', null, gap < 0.005 ? tr('Level with {0}', nameOf(next.id)) : tr(mine ? '{0} behind {1}' : '{0} ahead of {1}', h('span.w', null, digits('$' + num(gap))), nameOf(next.id)))));
 }
@@ -216,20 +217,20 @@ const TABS = {
       return h('tr', { key: f.seq }, h('td', { style: 'width:34px' }, bead(f.seat, 24)), h('td', null, h('div.w', null, w.act), h('div.m.s', null, w.why)), h('td.e', { style: 'width:112px' }, h('div.w', { style: 'color:' + w.color }, w.result), h('div.m.s', null, tr('{0}, {1}', num(f.price), f.time.slice(0, 5)))));
     }))) : h('p.m.empty', null, tr('No trades yet. The bots look for a setup each time a candle closes, and that can take hours.'))),
   standings: () => {
-    const by = COLUMNS.find(([key]) => key === S.sort)[2], none = tr('None');
-    return h('div.inh.standings', { key: 'standings' }, h('table.t', null,
+    const by = COLUMNS.find(([key]) => key === S.sort)[2], none = tr('None'), seats = field();
+    return h('div.inh.standings', { key: 'standings', style: `--rows:${seats.length}` }, h('table.t', null,
       h('thead', null, h('tr', null, h('th', { scope: 'col', 'aria-label': tr('Seat') }), COLUMNS.map(([key, name]) => h('th.e', { key, scope: 'col', class: 'e ' + key, 'aria-sort': S.sort === key ? 'descending' : null }, h('button.m', { 'aria-pressed': String(S.sort === key), onclick: () => set({ sort: key }) }, tr(name)))))),
-      h('tbody', { flip: true }, field().sort((a, b) => by(b) - by(a)).map((r) => h('tr', { key: r.id },
-        h('td', null, h('button.bd', { 'aria-label': nameOf(r.id), title: nameOf(r.id), onclick: () => unfold(r.id), style: `--z:26px;--c:${SEATS[r.id].color}` }, signOf(r.id))),
+      h('tbody', { flip: true }, seats.sort((a, b) => by(b) - by(a)).map((r) => h('tr', { key: r.id },
+        h('td', null, h('button.bd', { 'aria-label': nameOf(r.id), title: nameOf(r.id), onclick: () => unfold(r.id), style: `--c:${SEATS[r.id].color}` }, signOf(r.id))),
         h('td.e.w', null, digits('$' + num(r.equity, 0))), h('td.e.w', { style: 'color:' + tone(r.roi_pct) }, digits(percent(r.roi_pct))), h('td.e', null, r.side ? dollars(r.unrealized_pnl) : none),
         h('td.e', null, num(r.max_dd_pct, 1) + '%'), h('td.e', null, r.closed_trades ? num(r.win_rate_pct, 0) + '%' : none), h('td.e.sharpe', null, r.closed_trades ? num(r.sharpe) : none), h('td.e.fitness', null, num(r.fitness, 1)))))));
   },
   activity: () => {
-    const quiet = Array(12).fill(0);
-    return h('div.v.inh.activity', { key: 'activity' }, h('div.m.s', null, tr('Trades in the last hour, five minutes per dot')),
-      ranked().map((r) => {
+    const quiet = Array(12).fill(0), seats = ranked();
+    return h('div.inh.activity', { key: 'activity', style: `--rows:${seats.length}` }, h('div.m.s', null, tr('Trades in the last hour, five minutes per dot')),
+      seats.map((r) => {
         const counts = D.activity[r.id] || quiet, all = counts.reduce((a, b) => a + b, 0);
-        return h('div.r', { key: r.id }, bead(r.id, 26), h('div.dots', { role: 'img', 'aria-label': tr('{0}, {1} trades', nameOf(r.id), all) }, counts.map((n, i) => { const size = n ? 9 + Math.min(3, n) * 5 : 5; return h('i', { key: i, style: `width:${size}px;height:${size}px;background:${n ? SEATS[r.id].color : 'rgba(255,255,255,.22)'}` }); })), h('span.w.e', { style: 'width:18px' }, all));
+        return h('div.r', { key: r.id }, bead(r.id, 0), h('div.dots', { role: 'img', 'aria-label': tr('{0}, {1} trades', nameOf(r.id), all) }, counts.map((n, i) => { const wide = n ? 9 + Math.min(3, n) * 5 : 5; return h('i', { key: i, style: `width:${wide}px;height:${wide}px;background:${n ? SEATS[r.id].color : 'rgba(255,255,255,.22)'}` }); })), h('span.w.e', { style: 'width:18px' }, all));
       }), h('div.rb.m.s.ends', null, h('span', null, tr('1 hour ago')), h('span', null, tr('Now'))));
   }
 };
@@ -348,7 +349,7 @@ function direction() {
 function gemini() {
   const a = D.ai, wait = Math.ceil(a.retry_sec / 60), key = S.setup.gemini_key_configured;
   const trouble = !key ? '' : wait > 0 ? tr('Quota reached. Next try in about {0} min', wait) : a.trouble === 'quota' ? tr('The quota of your key is used up') : a.trouble === 'connection' ? tr('Google cannot be reached') : '';
-  return panel('section.v.panel', { 'aria-label': 'Gemini' }, h('div.rb', null, h('h2.h2', null, 'Gemini'), h('span.r', { style: 'gap:8px' }, h('i.dot', { style: `background-color:${trouble ? 'var(--down)' : a.online ? 'var(--up)' : 'rgba(255,255,255,.5)'}` }), tr(a.online ? 'Connected' : key ? 'Not connected' : 'No key'))),
+  return panel('section.v.panel.gemini', { 'aria-label': 'Gemini' }, h('div.rb', null, h('h2.h2', null, 'Gemini'), h('span.r', { style: 'gap:8px' }, h('i.dot', { style: `background-color:${trouble ? 'var(--down)' : a.online ? 'var(--up)' : 'rgba(255,255,255,.5)'}` }), tr(a.online ? 'Connected' : key ? 'Not connected' : 'No key'))),
     trouble && h('p', { role: 'status', style: 'color:#FFC2AB' }, trouble),
     !trouble && a.online && a.model_in_use !== a.model && h('p.m.inh', { key: 'light', role: 'status' }, tr('{0} takes no more requests for now, so {1} reads the news', modelName(a.model), modelName(a.model_in_use))),
     key ? h('div.v.plain', null, [['Model', modelName(a.model_in_use)], ['Requests since the start', a.failed ? tr('{0}, {1} failed', num(a.requests, 0), num(a.failed, 0)) : tr('{0}, none failed', num(a.requests, 0))], ['Tokens used', num(a.tokens, 0)]].map(([name, v]) => h('div.rb', { key: name }, h('span.m', null, tr(name)), h('span.w', null, v))))
@@ -580,9 +581,11 @@ async function withoutKey() { set({ busy: 'key' }); const answer = await call('c
 /* How high the sun is, how dark the look, where it stands, how much of this sky covers the chart, and
  * how far its light reaches over the water, candle by candle. */
 let sun = [0.22, 0, 0.713, 1, 0], sunGoal = '', stopSun = () => {};
+/* During the first start it stands between the words and the pane, however small the window is */
+const between = () => Math.min(0.518, 0.941 - (Math.min(560, innerWidth * 0.42) + Math.max(34, innerHeight * 0.057) + 28) / innerWidth);
 const dawn = (pen) => { if (sun[3]) sunrise(pen, { sea: pen.h * 0.647, r: Math.max(34, pen.h * 0.057), climb: pen.h * 0.296, x: pen.w * sun[2] }, ...sun.slice(0, 2), sun[3], sun[4]); };
 function moveSun() {
-  const start = S.page === 'start', inside = S.page === 'arena', way = start || inside, to = [way ? 0.22 + S.share * 0.0078 : S.page === 'key' ? 0.36 : 0.66, night(), way ? 0.713 : 0.518, inside ? 0 : 1, way ? S.share / 100 : 1], from = sun;
+  const start = S.page === 'start', inside = S.page === 'arena', way = start || inside, to = [way ? 0.22 + S.share * 0.0078 : S.page === 'key' ? 0.36 : 0.66, night(), way ? 0.713 : between(), inside ? 0 : 1, way ? S.share / 100 : 1], from = sun;
   if (!S.page || to.join() === sunGoal || inside && !sun[3]) return;
   sunGoal = to.join(); stopSun();
   stopSun = tween((k) => { sun = from.map((v, i) => v + (to[i] - v) * k); picture.refresh(); });
@@ -592,7 +595,7 @@ function moveSun() {
 
 const app = document.getElementById('app'), sky = document.getElementById('sky');
 let chartEl = null, queued = false;
-const narrow = window.matchMedia('(max-width: 1239px), (max-height: 699px)');
+const narrow = window.matchMedia('(max-width: 1299px), (max-height: 779px)');
 const isNarrow = () => narrow.matches;
 const DIALOGS = { seat: seatDetails, settings, find: finder, ask: () => question(S.question), offline: () => question('offline') };
 
@@ -601,7 +604,7 @@ function measure() {
   const r = chartEl.getBoundingClientRect(), wide = innerWidth >= 1560, before = JSON.stringify(room), stage = onStage(), large = S.scene === 'alone' || stage;
   /* The controls below the chart, and how far away the foot of the window is. They stand there next to an order, and go with the chart. */
   const bar = chartEl.nextElementSibling, foot = [innerWidth < 1240 ? 16 - bar.offsetLeft : 0, innerHeight - 16 - bar.offsetHeight - bar.offsetTop, 0, 1000, swing];
-  const right = S.scene === 'alone' ? innerWidth - Math.max(96, innerWidth * 0.085) : stage ? innerWidth - orderWidth() - 172 : r.right - (wide ? 140 : 112);
+  const right = S.scene === 'alone' ? innerWidth - Math.max(96, innerWidth * 0.085) : stage ? innerWidth - orderWidth() - 172 : r.right - (wide ? 140 : 132); // the newest price stands there, and leaves room to the panel or the window beside it
   const bottom = stage ? innerHeight - bar.offsetHeight - 70 : S.scene === 'alone' ? innerHeight - Math.max(64, innerHeight * 0.1) : r.bottom - (wide ? 36 : 42), beside = wide && !large;
   room = { left: r.left, right, top: r.top + (wide ? 44 : 24), bottom, wide, foot: foot.join() === room.foot.join() ? room.foot : foot };
   chart.resize({ left: room.left, right, top: room.top, bottom, timesFrom: room.left + (beside ? bar.firstChild.offsetWidth + 56 : 0), times: bottom + (beside ? 72 : 30), timesShared: innerWidth >= 1660 && !large, slack: wide ? 26 : 6, close: stage ? 1.5 : 1 });

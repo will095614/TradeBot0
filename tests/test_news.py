@@ -367,7 +367,7 @@ def test_a_claim_the_news_carry_is_followed():
 
 @pytest.mark.parametrize("found, bias, confidence", [
     ((story(),), LONG, 0.9),  # one story alone
-    (two(0.6), SHORT, 0.9),  # the news point the other way
+    (two(0.6), SHORT, 0.9),  # the news points the other way
     (two(0.05), LONG, 0.9),  # they point nowhere
     (two(0.6), LONG, 0.55),  # Gemini is not sure
     (two(0.6, minutes=70.0), LONG, 0.9),  # too old
@@ -467,7 +467,7 @@ def test_the_news_stop_entries_but_never_a_close(engine):
     news.bias, news.confidence, news._since = NOTHING, 1.0, time.time()
     assert all(engine._close_position(bot, 1100.0) for bot in engine.bots)
     assert not any(engine._open_position(bot, setup_for(bot.portfolio_id), D("3500"), 9e5) for bot in engine.bots)
-    assert engine.intents["comp_cons"] == "Skipped a signal: the news point the other way" and news.blocked_today == 5
+    assert engine.intents["comp_cons"] == "Skipped a signal: the news points the other way" and news.blocked_today == 5
 
 
 def test_a_story_shows_the_latest_action_of_each_bot(engine):
