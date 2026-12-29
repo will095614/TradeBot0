@@ -1,6 +1,6 @@
 # TradeBot0 Terms of Service & Disclaimer
 
-**Effective date:** 2026-12-04  
+**Effective date:** 2026-12-29  
 **Developer / Publisher:** will095614  
 **Repository & Contact:** https://github.com/will095614/TradeBot0 | https://github.com/will095614/TradeBot0/issues
 
@@ -8,11 +8,11 @@ By installing or using TradeBot0 (Windows or Android), you agree to the followin
 
 ## 1. Simulation Only — No Real Money
 
-TradeBot0 is a **paper-trading simulation tool** built for learning and strategy experimentation. Every strategy account uses virtual funds (`$100,000` per strategy; `$500,000` total across five virtual accounts). TradeBot0 does not connect to any brokerage or exchange account, does not hold custody of funds, and never places real-money orders.
+TradeBot0 is a **paper-trading simulation tool** built for learning and strategy experimentation. Every account uses virtual funds: `$100,000` for each of the five strategies and for the account you trade by hand. TradeBot0 does not connect to any brokerage or exchange account, does not hold custody of funds, and never places real-money orders.
 
 ## 2. Not Financial or Investment Advice
 
-Nothing shown in TradeBot0 — including simulated trades, leaderboard rankings, technical indicators, Monte Carlo estimates, parameter evolution outputs, or AI-generated news summaries and market direction labels — constitutes financial, investment, legal, or tax advice.
+Nothing shown in TradeBot0 — including simulated trades, leaderboard rankings, technical indicators, parameter evolution outputs, or AI-generated news summaries and market direction labels — constitutes financial, investment, legal, or tax advice.
 
 Simulated performance, historical backtests, and automated parameter tuning do **not** predict or guarantee future results in live markets. If you choose to trade real assets outside TradeBot0, you do so entirely at your own risk.
 
@@ -27,7 +27,7 @@ TradeBot0 is provided **"as is"** and **"as available"**, without warranty of an
 
 ## 5. Open-Source & Third-Party Notices
 
-TradeBot0 is licensed under the MIT License (`LICENSE`) and includes third-party open-source libraries and fonts subject to their respective licenses. See `THIRD_PARTY_LICENSES.md` (and the in-app **About & Legal** screen) for complete license texts and attributions.
+TradeBot0 is licensed under the MIT License (`LICENSE`) and includes third-party open-source libraries and fonts subject to their respective licenses. See **Settings → Data and legal → Licenses** for complete license texts and attributions.
 
 ## 6. Contact
 

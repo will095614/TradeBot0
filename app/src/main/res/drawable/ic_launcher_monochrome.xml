@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mountains of the last 24 hours run down into a calm sea at dawn: the logo of TradeBot0. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="21" android:translateY="21" android:scaleX="0.2578" android:scaleY="0.2578">
+        <path android:pathData="M42.5,146C78,146 88,62 124,62S166,112 213.5,112" android:strokeColor="#F7FBFC" android:strokeWidth="13" android:strokeLineCap="round" />
+        <path android:pathData="M42.5,174C86,174 98,114 128,114S174,150 213.5,150" android:strokeColor="#F7FBFC" android:strokeWidth="13" android:strokeLineCap="round" />
+        <path android:pathData="M42.5,200C96,200 106,166 134,166S180,186 213.5,186" android:strokeColor="#F7FBFC" android:strokeWidth="13" android:strokeLineCap="round" />
+    </group>
+</vector>

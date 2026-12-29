@@ -1,71 +1,34 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
-
-# Distribution / packaging
+# Build outputs and what Gradle and Kotlin keep for themselves
+.gradle/
+.kotlin/
 build/
 dist/
-*.egg-info/
-
-# Virtual Environments
-.venv/
-.freebuff/
-env/
-venv/
-ENV/
-
-# Testing & Coverage
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Local memory / run histories (created dynamically at runtime)
-memory/
-
-# Android / Gradle / Python-for-Android build outputs & keystores
-.gradle/
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/keystore.properties
-keystore.properties
 .cxx/
-.buildozer/
 .externalNativeBuild/
-local.properties
 captures/
 *.apk
 *.aab
-*.ap_
-*.dex
-*.keystore
+
+# Keys and secrets, and what belongs to one computer
 *.jks
-
-# IDE & Editor caches
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS generated files
-Thumbs.db
-ehthumbs.db
-Desktop.ini
-$RECYCLE.BIN/
-
-# TradeBot0 runtime logs & local databases
-data/logs/
-logs/
-data/*.db
-data/*.db-*
-graphify-out/
-.graphifyignore
-
-# Runtime system config: per-machine state, never versioned
-data/system_config.json
-
-# Local secrets (never versioned; API key lives in data/system_config.json, never in the repo)
+*.keystore
+keystore.properties
+local.properties
 .env
-.env.*
+!.env.example
+google-services.json
+
+# Editors and systems
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local tools and left-overs of the version before 3, which was written in Python
+.claude/
+.freebuff/
+.pytest_cache/
+.venv/
+__pycache__/

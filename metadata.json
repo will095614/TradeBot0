@@ -1,0 +1,6 @@
+{
+  "name": "TradeBot0",
+  "description": "A trading arena for ETH/USD with virtual money: five bots and you, on live prices. Never trades real money.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
