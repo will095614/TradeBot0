@@ -6,7 +6,7 @@ Five trading bots with $100,000 of virtual money each trade ETH/USD on live pric
 
 > **This is a simulation.** It does not connect to any real exchange account and never trades real money.
 
-**[Download for Windows](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.1.1.exe)** · **[Download for Android](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0-Android-V3.0.0.apk)** · [How to install](#download)
+**[Download for Windows](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.2.0.exe)** · **[Download for Android](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0-Android-V3.0.0.apk)** · [How to install](#download)
 
 Windows and Android have the same arena with the same rules. The pictures show both real apps with the same sample data.
 
@@ -36,13 +36,13 @@ Every rule and number is in the [README of the Windows app](https://github.com/w
 
 ![A new order on a computer and on a phone: size, leverage, stop loss, and take profit, with entry, stop, and target as lines on the chart, and the buttons Short and Long next to the price.](docs/intro/04-order.webp)
 
-Press **Join** and your card unfolds into the order. You trade by the same rules as the bots, with up to 3x leverage and at most 70% of your equity in one position. The first trade takes you into the ranking, and **Return** leaves without trading. Type a price of your own and the order waits there as a limit order. Your trades never influence the bots.
+Press **Join** and your card unfolds into the order. You trade by the same rules as the bots, with up to 3x leverage and at most 70% of your equity in one position. The first trade takes you into the ranking, and **Return** leaves without trading. Later the tick on your card only decides whether you are ranked; your position and your money stay as they are. Type a price of your own and the order waits there as a limit order. Your trades never influence the bots.
 
 ## The news
 
-![A story with its lean and urgency next to the market direction, and the same story on a phone, beginning with what it means for the price of ETH.](docs/intro/05-news.webp)
+![A story on a computer and on a phone, with its lean and urgency, what it means for the price of ETH, and the key points. Next to it the market direction and the stories that weigh most.](docs/intro/05-news.webp)
 
-With a Google Gemini API key (free tier available, subject to Google's terms), the AI reads the headlines of public news sources, sums them up, and judges where each one pushes the price and how urgent it is. When several fresh stories agree, the bots stop trading the other way. That ends after two hours without confirmation, or as soon as the price moves 1% against it. Open a story and the full article appears line by line while Gemini writes it.
+With a Google Gemini API key (free tier available, subject to Google's terms), the AI reads the headlines of public news sources, sums them up, and judges where each one pushes the price and how urgent it is. When several fresh stories agree, the bots stop trading the other way. That ends after two hours without confirmation, or as soon as the price moves 1% against it. Open a story and the full article appears line by line while Gemini writes it from the text of the original page. It begins with what the story means for the price of ETH, followed by the facts and causes behind it. The five newest articles are loaded ahead when you open the news, which uses more of your Gemini quota; **Settings → Gemini** switches it off.
 
 The key is optional. It stays on your device, encrypted by Windows or Android, and is sent only to Google.
 
@@ -66,10 +66,10 @@ The automatic background knows sunrise and sunset from the time zone of your dev
 
 For Windows 10 and 11 (64-bit).
 
-1. Download [TradeBot0Setup-V4.1.1.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.1.1.exe) and run it.
+1. Download [TradeBot0Setup-V4.2.0.exe](https://github.com/will095614/TradeBot0/releases/download/latest/TradeBot0Setup-V4.2.0.exe) and run it.
 2. The installer is not commercially code-signed, so Windows SmartScreen may show a prompt. Click **More info**, then **Run anyway**.
 3. Choose a language and install. No administrator rights are needed, and an update keeps your portfolios, settings, and history.
-4. On the first start, add a Google Gemini API key or go on without one, then choose a background.
+4. On the first start, add and test a Google Gemini API key or go on without one, then choose a background.
 
 ### Android
 
@@ -86,8 +86,8 @@ V3.0.0 is a new app that installs over V2. Its rules and accounts are different,
 
 - **It trades only while it is on the screen.** In the background the app saves the session and stops. Stops and targets are looked at when it comes back.
 - **The parts stand where the screen has room for them:** an upright phone, a phone on its side, folding phones, divided screens, and tablets each have an order of their own.
-- **Articles** are written from the whole story and begin with what it means for ETH. The five newest ones are loaded ahead when you open the news; this can be switched off in the settings.
-- **Commands** are under **Find** instead of keyboard shortcuts, and an icon without words tells its name when you hold it.
+- **The back button** of the phone does what **Esc** does on Windows: it goes one step back, to where something was opened.
+- **Commands** are under **Find** instead of keyboard shortcuts, and an icon without words tells its name when you hold it. On Windows it is enough to point at it.
 
 The [README of the Android app](https://github.com/will095614/TradeBot0/tree/TradeBot0-For-Android#readme) has the details.
 
@@ -103,7 +103,7 @@ The [README of the Android app](https://github.com/will095614/TradeBot0/tree/Tra
 ## Privacy, terms, and your data
 
 - **Your data stays with you.** Settings, trades, and logs are stored on your device. The [Privacy Policy](PRIVACY.md) names everything that is stored and every public source the apps contact.
-- **Delete it at any time.** On Windows, remove the API key or all data under **Settings → Data and legal**, when you uninstall, or by deleting `%APPDATA%\TradeBot0\`. On Android, remove the key under **Settings → Gemini** and all data under **Settings → Data and legal**, or uninstall the app.
+- **Delete it at any time.** Remove the API key under **Settings → Gemini** and all data under **Settings → Data and legal**, or uninstall the app. On Windows, uninstalling asks whether to delete the saved data, too; it is in `%APPDATA%\TradeBot0\`.
 - **Not financial advice.** See the [Terms of Service & Disclaimer](TERMS.md).
 - **Open source.** [MIT License](LICENSE), with the [licenses of third parties](THIRD_PARTY_LICENSES.md) and of the bundled fonts.
 - **Developer / Publisher:** `will095614`. **Support & Contact:** https://github.com/will095614/TradeBot0/issues

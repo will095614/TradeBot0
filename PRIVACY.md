@@ -1,6 +1,6 @@
 # TradeBot0 Privacy Policy
 
-**Effective date:** 2026-12-29  
+**Effective date:** 2026-12-31  
 **Developer / Publisher:** will095614  
 **Repository & Contact:** https://github.com/will095614/TradeBot0 | https://github.com/will095614/TradeBot0/issues
 
@@ -22,7 +22,8 @@ Entering a Google Gemini API key is optional. Without a key, AI news analysis st
 
 If you choose to enter a key:
 - Your key is stored locally only (encrypted with DPAPI on Windows, and with AES-256-GCM and the Android Keystore on Android) and is never sent to the TradeBot0 developer or written into repository files.
-- The app sends your key only to Google's Gemini API (`https://generativelanguage.googleapis.com`) in the `x-goog-api-key` HTTPS request header, together with public market news headlines and summaries for classification, regime analysis, and writing about them in the language you chose. On Android this includes the text of an article, public forum posts with the user names of their authors, and the current ETH price. Before a key is saved, Google is asked whether it works. On the first start on Windows this happens as soon as you paste a text that looks like a Google key; anything else is only sent when you press **Check and save**. On Android it happens only when you press **Test**.
+- The app sends your key only to Google's Gemini API (`https://generativelanguage.googleapis.com`) in the `x-goog-api-key` HTTPS request header, together with public market news (headlines, summaries, the text of an article, and public forum posts with the user names of their authors) and the current ETH price, for classification, regime analysis, and writing about them in the language you chose. Before a key is saved, Google is asked whether it works. This happens only when you press **Test**.
+- The app looks at what you have copied only when you press **Paste** next to the key, and takes over only what can be a key.
 - TradeBot0 does **not** send your local balances, simulated trades, or personal information to Gemini.
 - Requests sent to Google Gemini are governed by Google's Gemini API Terms of Service and Privacy Policy.
 
@@ -54,8 +55,8 @@ To display live ETH/USD prices and fetch public market news, TradeBot0 makes dir
   - Tom's Hardware (`https://www.tomshardware.com/feeds/all`)
   - DigiTimes (`https://www.digitimes.com/rss/daily.xml`)
   - TechNews (`https://technews.tw/feed/`)
-- **The page of a story (Android):** with a Gemini key, the Android app opens the page of a story at its publisher when you read the story, and, while **Load articles ahead of time** is on, that of the five newest ones as soon as you open the news. It is on at first; you can turn it off under **Settings → Gemini**. The app reads only the text, without cookies and without running scripts. The publisher sees your IP address, as with any visit.
-- **Links:** Google AI Studio (`https://aistudio.google.com/apikey`), the issue page of TradeBot0 (`https://github.com/will095614/TradeBot0/issues`), and, on Android, the page of a story, opened in your browser only when you press their buttons.
+- **The page of a story:** with a Gemini key, the app opens the page of a story at its publisher when you read the story, and, while **Load articles ahead of time** is on, that of the five newest ones as soon as you open the news. It is on at first; you can turn it off under **Settings → Gemini**. The app reads only the text, without cookies and without running scripts. The publisher sees your IP address, as with any visit.
+- **Links:** Google AI Studio (`https://aistudio.google.com/apikey`), the issue page of TradeBot0 (`https://github.com/will095614/TradeBot0/issues`), and the page of a story, opened in your browser only when you press their buttons.
 
 Neither app checks for updates. In the background the Android app asks for nothing. Versions of the Android app before 3.0.0 checked GitHub Releases (`https://github.com/will095614/TradeBot0/releases/latest/download/android-manifest.json`) for updates and read the news of TrendForce.
 
@@ -64,7 +65,7 @@ Like any direct internet connection, those third-party servers receive your IP a
 ## 4. Deleting Your Data
 
 You are in full control of your local data:
-- **Remove your API key:** Open **Settings → Data and legal** on Windows, or **Settings → Gemini** on Android, and remove the API key. It is deleted from storage and memory immediately.
+- **Remove your API key:** Open **Settings → Gemini** and press **Remove**. It is deleted from storage and memory immediately.
 - **Delete all local data:** Under **Settings → Data and legal**, delete all local data to wipe your API key, simulation history, database, logs, and settings. A trade journal you exported to a folder of your own stays there.
 - **OS-level removal:** On Windows, choose to delete saved data during uninstall (or delete `%APPDATA%\TradeBot0\`). On Android, use **Settings → Apps → TradeBot0 → Storage → Clear Storage** or uninstall the app.
 
