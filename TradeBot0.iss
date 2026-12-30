@@ -5,7 +5,7 @@
 ;
 ; Version: src/version.py (APP_VERSION) is the single source of truth. Bump
 ; MyAppVersion and VersionInfoVersion here to match it at release time.
-#define MyAppVersion "V4.1.1"
+#define MyAppVersion "V4.2.0"
 #define MyAppPublisher "will095614"
 #define MyAppURL "https://github.com/will095614/TradeBot0"
 #define MyAppSupportURL "https://github.com/will095614/TradeBot0/issues"
@@ -62,7 +62,7 @@ AppId={{{#AppGuid}}
 AppName={#MyAppName}
 AppVersion={#Copy(MyAppVersion, 2)}
 ; Numeric form of MyAppVersion (no V prefix) for the version resource.
-VersionInfoVersion=4.1.1
+VersionInfoVersion=4.2.0
 VersionInfoDescription={#MyAppName} Setup
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}

@@ -3,7 +3,7 @@ which tests/test_project_files.py checks.
 
 VX.Y.Z: X for a new generation of the app, Y for new features, Z for fixes.
 
-Current release: V4.1.1 (2026-12-28) — fits full HD screens at every size Windows shows things in, and the window never becomes larger than the screen.
+Current release: V4.2.0 (2026-12-31) — articles from the whole story, a way back from everywhere, keys that are tested on request.
 """
 
-APP_VERSION = "V4.1.1"
+APP_VERSION = "V4.2.0"

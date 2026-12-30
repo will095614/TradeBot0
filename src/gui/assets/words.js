@@ -158,10 +158,14 @@ Ran out of margin | 保證金不足，強制平倉 | 保证金不足，强制平
 Your seat | 你的席位 | 你的席位
 Your details | 你的詳情 | 你的详情
 {0} details | {0}的詳情 | {0}的详情
-Compete | 參賽 | 参赛
 Leave the ranking | 退出排名 | 退出排名
+Enter the ranking | 加入排名 | 加入排名
+In the ranking | 列入排名 | 列入排名
+No rank | 不排名 | 不排名
+You are in the ranking | 你已列入排名 | 你已列入排名
+You left the ranking | 你已退出排名 | 你已退出排名
+Your position and your money stay as they are | 持倉和帳戶都不受影響 | 持仓和账户都不受影响
 Join | 加入 | 加入
-Compete with the five bots | 和五個機器人較量 | 和五个机器人较量
 Join the trading contest with the bots | 加入與機器人的交易比賽 | 加入与机器人的交易比赛
 Limit long {0} | 限價做多 {0} | 限价做多 {0}
 Limit short {0} | 限價做空 {0} | 限价做空 {0}
@@ -304,11 +308,28 @@ Urgency | 急迫度 | 紧急度
 Can wait | 可以等 | 可以等
 Act now | 立刻處理 | 立刻处理
 Gemini is writing the full article, {0} | Gemini 正在撰寫完整文章，{0} | Gemini 正在撰写完整文章，{0}
+Gemini is reading the story, {0} s | Gemini 正在閱讀這則新聞，{0} 秒 | Gemini 正在阅读这则新闻，{0} 秒
+For the price of ETH | 對 ETH 價格的影響 | 对 ETH 价格的影响
+Up#price | 偏漲 | 偏涨
+Down#price | 偏跌 | 偏跌
+No effect | 無影響 | 无影响
+strong | 影響大 | 影响大
+medium | 影響中等 | 影响中等
+weak | 影響小 | 影响小
+Key points | 重點 | 重点
+ETH since then | 發布後 ETH | 发布后 ETH
+Original | 閱讀原文 | 阅读原文
+Show {0} more | 再顯示 {0} 則 | 再显示 {0} 条
+Show less | 收合 | 收起
 Gemini can write the full article once a key is added. | 加入金鑰後，Gemini 就能撰寫完整文章。 | 添加密钥后，Gemini 就能撰写完整文章。
 Open settings | 開啟設定 | 打开设置
 The full article is not available: {0} | 無法取得完整文章：{0} | 无法取得完整文章：{0}
 What the bots did since | 之後機器人做了什麼 | 之后机器人做了什么
 Market direction | 市場方向 | 市场方向
+What weighs | 影響方向的新聞 | 影响方向的新闻
+What the bots do | 機器人動態 | 机器人动态
+No news in the last hour. Older stories no longer count toward the direction. | 過去一小時沒有新聞。更早的新聞已不計入方向。 | 过去一小时没有新闻。更早的新闻已不计入方向。
+Gemini in detail | Gemini 詳細資料 | Gemini 详细信息
 Confidence | 信心 | 信心
 Both ways | 多空皆可 | 多空皆可
 Balanced | 多空平衡 | 多空平衡
@@ -392,14 +413,19 @@ Traditional Chinese | 繁體中文 | 繁体中文
 Simplified Chinese | 簡體中文 | 简体中文
 With a Gemini key, headlines and articles follow too. Without one, headlines stay in English. | 有 Gemini 金鑰時，新聞標題和文章也會跟著切換。沒有金鑰時，標題維持英文原文。 | 有 Gemini 密钥时，新闻标题和文章也会跟着切换。没有密钥时，标题保持英文原文。
 Data and legal | 資料與法律 | 数据与法律
-API key | API 金鑰 | API 密钥
 Optional. Lets TradeBot0 read the news. Windows encrypts it on this PC | 可以不填。填了 TradeBot0 才能閱讀新聞。Windows 會在這台電腦上加密 | 可以不填。填了 TradeBot0 才能阅读新闻。Windows 会在这台电脑上加密
-Check and save | 檢查並儲存 | 检查并保存
 A key is saved | 已儲存金鑰 | 已保存密钥
-A key is saved and working | 已儲存金鑰，運作正常 | 已保存密钥，运行正常
-No key saved | 沒有儲存金鑰 | 没有保存密钥
 Get a free key | 取得免費金鑰 | 获取免费密钥
 Paste a key | 貼上金鑰 | 粘贴密钥
+Paste | 貼上 | 粘贴
+Test | 測試 | 测试
+Testing | 測試中 | 测试中
+Show the key | 顯示金鑰 | 显示密钥
+Hide the key | 隱藏金鑰 | 隐藏密钥
+Change#key | 更換 | 更换
+It is saved as soon as a test shows that it works | 測試成功後就會儲存 | 测试成功后就会保存
+{0} reads the news with it | {0} 正用它閱讀新聞 | {0} 正用它阅读新闻
+Windows keeps it encrypted on this PC | Windows 將它加密保存在這台電腦上 | Windows 将它加密保存在这台电脑上
 Key saved | 金鑰已儲存 | 密钥已保存
 Windows encrypts it on this PC. You can change it later in Settings | Windows 會在這台電腦上加密。之後可以在設定裡更改 | Windows 会在这台电脑上加密。之后可以在设置里更改
 Asking Google whether it works | 正在向 Google 確認能不能用 | 正在向 Google 确认能否使用
@@ -412,8 +438,6 @@ Load articles ahead of time | 提前載入文章 | 提前加载文章
 Opens faster, uses more of your Gemini quota | 開啟更快，但會多用你的 Gemini 額度 | 打开更快，但会多用你的 Gemini 额度
 Back to $100,000 each. Keeps evolved settings and history | 每個帳戶回到 $100,000，保留進化後的設定和紀錄 | 每个账户回到 $100,000，保留进化后的设置和记录
 Reset | 重設 | 重置
-Remove API key | 移除 API 金鑰 | 移除 API 密钥
-News reading stops until you add a key again | 在你重新加入金鑰前，不會閱讀新聞 | 在你重新添加密钥前，不会阅读新闻
 Remove | 移除 | 移除
 Delete all local data | 刪除所有本機資料 | 删除所有本机数据
 Key, settings, portfolios, history and saved news | 金鑰、設定、帳戶、紀錄和已存的新聞 | 密钥、设置、账户、记录和已存的新闻
@@ -427,11 +451,14 @@ This text could not be opened. | 這份文件打不開。 | 这份文件打不�
 Not saved | 沒有儲存 | 没有保存
 
 Find a command | 尋找指令 | 查找命令
+Clear the search | 清空搜尋 | 清空搜索
+Clear | 清除 | 清除
+Recent searches | 最近搜尋 | 最近搜索
+What you choose here can be found again in this place. | 選過的指令會留在這裡。 | 选过的指令会留在这里。
 No command matches. | 沒有符合的指令。 | 没有符合的命令。
 Space | 空白鍵 | 空格
 Pause or resume quotes | 暫停或恢復報價 | 暂停或恢复行情
 Compete with the bots | 和機器人較量 | 和机器人较量
-Stop competing with the bots | 不再和機器人較量 | 不再和机器人较量
 Go to Arena | 前往競技場 | 前往竞技场
 Go to News | 前往新聞 | 前往新闻
 Focus on the candles | 聚焦在 K 線 | 聚焦在 K 线
@@ -439,11 +466,11 @@ Fit every order on the chart | 圖上顯示全部委託 | 图上显示全部委�
 Fit this order on the chart | 圖上顯示這筆委託 | 图上显示这笔委托
 
 First start | 首次啟動 | 首次启动
+Next | 下一步 | 下一步
 {0} of {1}#step | 第 {0} 步，共 {1} 步 | 第 {0} 步，共 {1} 步
 Should the bots read the news? | 要讓機器人讀新聞嗎？ | 要让机器人读新闻吗？
 With a Gemini key, TradeBot0 reads the headlines and stops trades that go against strong news. Without one, the bots trade on prices alone. | 有 Gemini 金鑰時，TradeBot0 會閱讀新聞標題，並擋下和重大新聞唱反調的交易。沒有金鑰時，機器人只看價格交易。 | 有 Gemini 密钥时，TradeBot0 会阅读新闻标题，并拦下与重大新闻相反的交易。没有密钥时，机器人只看价格交易。
 Gemini API key | Gemini API 金鑰 | Gemini API 密钥
-Continue | 繼續 | 继续
 Go on without a key | 不用金鑰，直接繼續 | 不用密钥，直接继续
 How should it look? | 想要什麼樣的畫面？ | 想要什么样的画面？
 You can change it at any time in Settings. | 隨時可以在設定裡更改。 | 随时可以在设置里更改。
@@ -585,6 +612,7 @@ The order was not accepted. Change it and try again | 委託沒有被接受，�
 The position could not be closed. Try again | 沒有平倉成功，請再試一次 | 没有平仓成功，请再试一次
 
 TradeBot0 did not answer. Try again | TradeBot0 沒有回應，請再試一次 | TradeBot0 没有响应，请再试一次
+There is no key to paste. Copy it first | 沒有可以貼上的金鑰，請先複製 | 没有可以粘贴的密钥，请先复制
 This does not look like a key from Google | 這看起來不像 Google 的金鑰 | 这看起来不像 Google 的密钥
 Google does not accept this key | Google 不接受這把金鑰 | Google 不接受这个密钥
 This key has no requests left right now. Try again later | 這把金鑰目前沒有額度了，請稍後再試 | 这个密钥目前没有额度了，请稍后再试

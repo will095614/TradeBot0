@@ -179,7 +179,7 @@ def build(engine: LiveArenaEngine) -> Dict[str, Any]:
             "next_trades": max(0, engine.trades_per_evolution - engine.closed_since_evolve),
             "events": engine.evolution_events,
         },
-        "preload_intel_articles": engine.preload_intel_articles,
+        "load_articles_ahead": engine.load_articles_ahead,
     }
 
 

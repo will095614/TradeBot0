@@ -38,7 +38,7 @@ FAKE_KEY = "AIzaSyFakeKeyForBrowserTests01"
 # Bridge calls a UI test must never trigger: they delete data, open other
 # programs, or end the process.
 FORBIDDEN_CALLS = {  # unless a test gives a canned answer
-    "delete_all_local_data", "shutdown", "open_external_url",
+    "delete_all_local_data", "shutdown", "open_external_url", "open_story", "paste_key",
     "export_trade_journal", "toggle_fullscreen",
 }
 BRIDGE_SHIM = """
@@ -115,7 +115,7 @@ def app(browser, monkeypatch):
     monkeypatch.setattr(dashboard_module.GeminiClient, "check", lambda self, key=None: (True, ""))
     dash = dashboard_module.ArenaDashboard()
 
-    context = browser.new_context(viewport={"width": 2048, "height": 1082}, reduced_motion="reduce")
+    context = browser.new_context(viewport={"width": 2048, "height": 1082}, screen={"width": 2560, "height": 1440}, reduced_motion="reduce")
     page = context.new_page()
     running = App(dash, page)
     html = dashboard_module.HTML_TEMPLATE
@@ -178,15 +178,36 @@ def _button(page, name: str, **options):
 def test_first_start_saves_an_encrypted_key_and_the_look(app):
     page = app.open(arena=False)
     expect(page.get_by_role("heading", name="Should the bots read the news?")).to_be_visible()
-    save = _button(page, "Check and save")
-    expect(save).to_be_disabled()
-    page.get_by_label("Gemini API key").fill(FAKE_KEY)
+    test, onward, field = _button(page, "Test"), _button(page, "Next"), page.get_by_label("Gemini API key")
+    expect(test).to_be_disabled()
+    expect(onward).to_be_disabled()
+    app.stubs["paste_key"] = {"ok": False, "error": "There is no key to paste. Copy it first"}
+    _button(page, "Paste").click()
+    expect(page.get_by_role("status")).to_have_text("There is no key to paste. Copy it first")
+    app.stubs["paste_key"] = {"ok": True, "key": FAKE_KEY}
+    _button(page, "Paste").click()
+    expect(field).to_have_value(FAKE_KEY)
+    expect(field).to_have_attribute("type", "password")
+    _button(page, "Show the key").click()
+    expect(field).to_have_attribute("type", "text")
     app.screenshot("1-first-start")
-    save.click()
-    expect(page.get_by_role("heading", name="How should it look?")).to_be_visible()  # it goes on by itself
-    _button(page, "Back").click()
+    page.wait_for_timeout(300)
+    assert app.called("save_key") == []  # nothing leaves this PC before the user says so
+    expect(onward).to_be_disabled()
+    test.click()
     expect(page.get_by_text("It works.")).to_be_visible()
-    _button(page, "Continue").click()
+    assert app.called("save_key") == [[FAKE_KEY]]
+    expect(field).to_have_value("")  # nothing of it stays on the page
+    page.wait_for_timeout(1_300)
+    assert page.evaluate("S.page") == "key"  # and it does not go on by itself
+    onward.click()
+    expect(page.get_by_role("heading", name="How should it look?")).to_be_visible()
+    _button(page, "Back").click()
+    expect(page.get_by_text("A key is saved")).to_be_visible()
+    onward.click()
+    page.keyboard.press("Escape")  # the same as Back
+    expect(page.get_by_role("heading", name="Should the bots read the news?")).to_be_visible()
+    onward.click()
     looks = [page.get_by_role("button", name=name) for name in ("Light", "Dark", "Auto")]
     expect(looks[2]).to_have_attribute("aria-pressed", "true")
     assert page.get_by_role("slider").count() == 0
@@ -203,18 +224,27 @@ def test_first_start_saves_an_encrypted_key_and_the_look(app):
     assert app.disk_config()["look"]["sky"] == "dark"
 
 
-def test_a_pasted_key_is_checked_at_once_and_the_first_start_goes_on(app):
+BRIGHTNESS_JS = """() => {
+  const c = new OffscreenCanvas(32, 18).getContext('2d'); c.drawImage(document.getElementById('sky'), 0, 0, 32, 18);
+  return c.getImageData(0, 0, 32, 18).data.reduce((sum, v, i) => i % 4 < 3 ? sum + v : sum, 0) / (32 * 18 * 3);
+}"""
+
+
+def test_the_background_of_the_first_start_fades_over_at_once(app):
+    """Another background shows behind the choice while it is made, step by step, and the next step comes in from the side."""
     app.page.emulate_media(reduced_motion="no-preference")
     page = app.open(arena=False)
-    field = page.get_by_label("Gemini API key")
-    paste = """(el, text) => { el.focus(); el.value = text; el.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })); }"""
-    field.evaluate(paste, "my secret password, which is no key")
+    page.wait_for_timeout(700)
+    _button(page, "Go on without a key").click()
     page.wait_for_timeout(200)
-    assert app.called("save_key") == []  # only what looks like a key leaves this PC without a click
-    field.evaluate(paste, FAKE_KEY)
-    expect(page.get_by_text("It works.")).to_be_visible(timeout=1_000)
-    expect(page.get_by_role("heading", name="How should it look?")).to_be_visible(timeout=2_000)
-    assert app.called("save_key") == [[FAKE_KEY]] and app.dash.config_manager.get_gemini_api_key() == FAKE_KEY
+    assert page.locator(".steps .turn:not(.bye) > :last-child").evaluate("(el) => el.getBoundingClientRect().left - el.parentElement.getBoundingClientRect().left") > 1  # on its way
+    page.wait_for_timeout(1_900)
+    _button(page, "Light For a lit room").click()
+    page.wait_for_timeout(700)
+    day = page.evaluate(f"() => {{ picture.refresh(); picture.step(performance.now() + 1e6); return ({BRIGHTNESS_JS})(); }}")
+    seen = page.evaluate(f"""async () => {{ const seen = [], bright = {BRIGHTNESS_JS}, was = picture.step; picture.step = (now) => {{ picture.refresh(); const busy = was(now); seen.push(bright()); return busy; }};
+      [...document.querySelectorAll('.skies button')][1].click(); await new Promise((done) => setTimeout(done, 700)); picture.step = was; return seen; }}""")
+    assert seen[-1] < day - 8 and len({round(v) for v in seen}) > 5 and max(a - b for a, b in zip(seen, seen[1:])) < (day - seen[-1]) * 0.6
 
 
 def test_first_start_shows_why_a_key_was_not_saved(app, monkeypatch):
@@ -226,9 +256,9 @@ def test_first_start_shows_why_a_key_was_not_saved(app, monkeypatch):
     monkeypatch.setattr(config_module, "_dpapi_protect", fail)
     page = app.open(arena=False)
     page.get_by_label("Gemini API key").fill(FAKE_KEY)
-    _button(page, "Check and save").click()
+    _button(page, "Test").click()
     expect(page.get_by_role("status")).to_contain_text("encrypt")
-    expect(_button(page, "Check and save")).to_be_enabled()  # can be tried again
+    expect(_button(page, "Test")).to_be_enabled()  # can be tried again
     assert app.dash.config_manager.get_gemini_api_key() == ""
 
 
@@ -236,8 +266,9 @@ def test_a_wrong_key_is_not_saved(app, monkeypatch):
     monkeypatch.setattr(app.dash.engine.llm_client, "check", lambda key: (False, "Google does not accept this key"))
     page = app.open(arena=False)
     page.get_by_label("Gemini API key").fill("wrong")
-    _button(page, "Check and save").click()
+    page.keyboard.press("Enter")
     expect(page.get_by_role("status")).to_have_text("Google does not accept this key")
+    expect(_button(page, "Next")).to_be_disabled()
     assert app.dash.config_manager.get_gemini_api_key() == ""
 
 
@@ -246,7 +277,7 @@ def test_first_start_works_without_a_key(app):
     _button(page, "Go on without a key").click()
     expect(page.get_by_role("heading", name="How should it look?")).to_be_visible()
     config = app.disk_config()
-    assert config["has_completed_onboarding"] is True and config["gemini_api_key"] == ""
+    assert config["has_completed_onboarding"] is True and "gemini_api_key" not in config
 
 
 # --- Arena ----------------------------------------------------------------------
@@ -531,10 +562,13 @@ def test_the_card_of_the_user_is_covered_until_the_first_join(app):
     order.get_by_role("group", name="Trade").get_by_role("button", name="Long").click()
     expect(seat).to_contain_text("Long 8.")
     assert body.evaluate("(el) => [el.inert, getComputedStyle(el).filter]") == [False, "none"]
-    # Who leaves with an open position keeps it in hand, and is covered again once it is closed
-    seat.get_by_role("checkbox", name="Compete").click()
+    # From now on the seat is theirs, ranked or not, and also when nothing is open any more
+    seat.get_by_role("checkbox", name="In the ranking").click()
     _button(seat, "Close").click()
-    expect(seat.get_by_role("button", name=JOIN)).to_be_visible()
+    expect(seat).to_contain_text("No position")
+    expect(seat.get_by_role("checkbox", name="In the ranking")).to_have_text("No rank")
+    expect(seat.get_by_role("button", name=JOIN)).to_have_count(0)
+
 
 def test_the_first_trade_takes_the_user_into_the_ranking(app):
     _start_with_market_data(app, joined=False)
@@ -543,7 +577,7 @@ def test_the_first_trade_takes_the_user_into_the_ranking(app):
     _button(page, "Standings").click()
     expect(page.locator(".standings tbody tr")).to_have_count(5)  # nobody competes without asking for it
     expect(place).to_have_count(0)
-    expect(seat.locator(".nth")).to_have_text("")
+    expect(seat.locator(".nth")).to_have_text("No rank")
 
     # Return leaves everything as it was
     _button(seat, JOIN).click()
@@ -562,15 +596,17 @@ def test_the_first_trade_takes_the_user_into_the_ranking(app):
     assert app.disk_config()["look"]["compete"] is True
     page = app.open()  # also after a restart
     expect(place).to_contain_text("of 6")
-    seat.get_by_role("checkbox", name="Compete").click()
-    expect(place).to_have_count(0)
 
-    # Who holds something already is in at once, and finds the position next to the chart
-    _button(seat, "Join").click()
-    expect(place).to_contain_text("of 6")
-    _button(page.get_by_role("region", name="Your position"), "Return").click()
-    expect(page.locator(".order")).to_have_count(0)
-    expect(place).to_contain_text("of 6")
+    # The tick decides about the place and about nothing else: it never turns into a button to join, and what is held stays
+    tick, held = seat.get_by_role("checkbox", name="In the ranking"), seat.locator(".held").inner_text()
+    expect(tick).to_be_checked()
+    for ranked in (False, True):
+        tick.click()
+        expect(place).to_have_count(int(ranked))
+        expect(tick).to_have_text("6th" if ranked else "No rank")
+        expect(page.locator(".toast")).to_contain_text("You are in the ranking" if ranked else "You left the ranking")
+        assert page.locator(".order, .plate, .lock").count() == 0 and seat.locator(".held").inner_text().split()[:2] == held.split()[:2]
+        page.wait_for_timeout(2_700)  # one message after the other
 
 
 WAYS_JS = """() => {
@@ -908,7 +944,7 @@ def test_a_card_unfolds_wherever_it_is_pressed_and_lights_up_only_for_a_moment(a
         assert folding and folding["width"] < 1000  # on its way back into the card
         expect(details).to_have_count(0, timeout=1_500)
     # The buttons on the card of the user keep their own meaning
-    page.get_by_role("article", name="Your seat").get_by_role("checkbox", name="Compete").click()
+    page.get_by_role("article", name="Your seat").get_by_role("checkbox", name="In the ranking").click()
     expect(details).to_have_count(0)
 
 
@@ -1011,7 +1047,7 @@ LAYOUT_PROBLEMS_JS = """() => {
   /* Every word on the page and where it is. Digits are wheels: their own size without the room above and below them. */
   const words = [], add = (el, text, rects) => {
     if (!seen(el)) return;
-    const views = [el.closest('.title'), el.closest('.sc, .standings, .activity, .rows')].filter(Boolean).map(box); // what they show of it
+    const views = [el.closest('.title'), el.closest('.sc, .standings, .activity, .rows, .recent')].filter(Boolean).map(box); // what they show of it
     const shown = rects.filter((r) => r.width > 0.6 && views.every((v) => r.bottom > v.top + 2 && r.top < v.bottom - 2) && !under(r, el));
     if (shown.length) words.push({ el, text, rects: shown, pane: el.closest('.g, .o') });
   };
@@ -1038,7 +1074,7 @@ LAYOUT_PROBLEMS_JS = """() => {
   for (const { el, text, rects, pane } of words) if (pane) { const p = box(pane), scroll = el.closest('.sc, .standings, .activity, .rows'); if (rects.some((r) => r.left < p.left + 4 || r.right > p.right - 4 || !scroll && (r.top < p.top + 2 || r.bottom > p.bottom - 2))) say('out of its pane', text, name(pane)); }
 
   for (const el of document.querySelectorAll('#app :is(button, input, .sg, .tb, .bd, svg)')) {
-    if (!seen(el) || !box(el).width || el.matches('.curve') || el.closest('.sc, .rows')) continue;
+    if (!seen(el) || !box(el).width || el.matches('.curve') || el.closest('.sc, .rows, .recent')) continue;
     const r = box(el), pane = el.parentElement.closest('.g, .o'), p = pane && box(pane), scroll = el.closest('.standings, .activity');
     if (scroll && r.top > box(scroll).bottom - 2) { say('has to be scrolled to', name(el)); continue; }
     if (p && (r.left < p.left || r.right > p.right + 0.5 || r.top < p.top || r.bottom > p.bottom + 0.5)) say('leaves its pane', name(el), name(pane));
@@ -1132,10 +1168,11 @@ def test_the_news_and_what_opens_over_the_page_fit(app, language):
     assert app.dash._bridge.place_order({"side": 1, "qty": 3.1234, "leverage": 2, "stop": 3010, "target": 3110})["ok"]
     page, problems = app.open(), {}
     places = {
-        "news": "visit('news')", "news, panels": "set({ view: 'news', open: '', side: isNarrow() })", "evolution": "open('evolution', { view: 'arena', side: false })",
+        "news": "visit('news')", "news, panels": "set({ view: 'news', open: '', side: isNarrow() })", "news, bots": "set({ reasons: 'bots', gemini: true, side: isNarrow() })", "evolution": "visit('arena'); open('evolution')",
+        "another key": "open('settings', { settings: 'ai', changing: true, key: 'x', keySaid: { state: 'bad', text: 'Google cannot be reached. Check your connection' } })",
         **{f"settings, {tab}": f"open('settings', {{ settings: '{tab}' }})" for tab in ("ai", "look", "language", "data")},
         **{f"details of {seat}": f"open('seat', {{ seat: '{seat}' }})" for seat in ("comp_trail", "comp_vwap", "you")},
-        **{f"question, {name}": f"ask('{name}')" for name in ("exit", "wipe", "offline")}, "commands": "open('find', { find: '' })",
+        **{f"question, {name}": f"open('{name}')" for name in ("exit", "wipe", "offline")}, "commands": "open('find', { find: '' })", "commands, some": "look({ recent: ['fit', 'pause', 'alone', 'reset', 'news', 'evolution'] }); set({ find: 'e' })",
     }
     for place, way in places.items():
         page.evaluate(f"() => {{ {way}; }}")
@@ -1144,6 +1181,8 @@ def test_the_news_and_what_opens_over_the_page_fit(app, language):
             page.set_viewport_size({"width": width, "height": height})
             page.evaluate(SETTLED_JS)
             found = page.evaluate(LAYOUT_PROBLEMS_JS)
+            if height >= 640 and re.search("key|settings|commands", place):  # nothing has to be scrolled there: Windows shows a bar as soon as it does
+                found += page.evaluate("[...document.querySelectorAll(':is(.page, .finder) > .sc')].filter((el) => el.scrollHeight > el.clientHeight).map((el) => 'has to be scrolled by ' + (el.scrollHeight - el.clientHeight))")
             if found:
                 problems[f"{place}, {width}x{height}"] = found
     assert not problems, _listed(problems)
@@ -1154,12 +1193,12 @@ def test_every_dialog_fits_and_is_on_top(app, width, height):
     _start_with_market_data(app)
     page = app.open()
     page.set_viewport_size({"width": width, "height": height})
-    def on_top(name: str) -> None:
+    def on_top(name: str, below: int = 0) -> None:
         box = page.locator(".dialog").bounding_box()
         assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, name
         assert page.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('.dialog')", [box["x"] + box["width"] / 2, box["y"] + 40]), name
         page.keyboard.press("Escape")
-        expect(page.locator(".dialog")).to_have_count(0)
+        expect(page.locator(".dialog")).to_have_count(below)
     page.evaluate("say('you', 'A message', 'It would lie on the details, which are as high as the window')")
     expect(page.locator(".toast")).to_be_visible()
     for name, messages in (("Settings", 1), ("Aggressive details", 0)):
@@ -1173,7 +1212,8 @@ def test_every_dialog_fits_and_is_on_top(app, width, height):
     _button(page, "Settings").click()
     _button(page, "Data and legal").click()
     _button(page, "Delete all").click()
-    on_top("delete")
+    on_top("delete", below=1)
+    on_top("and the settings again")
 
 
 # --- News -------------------------------------------------------------------------
@@ -1218,6 +1258,8 @@ def test_news_without_a_key_points_to_settings(app):
     expect(page.locator(".reader")).to_contain_text("Gemini can write the full article once a key is added.")
     _button(page, "Open settings").click()
     expect(page.get_by_role("dialog", name="Settings").get_by_label("API key")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".reader")).to_contain_text("Gemini can write the full article once a key is added.")
 
 
 def test_stories_can_be_searched_and_sorted(app):
@@ -1228,8 +1270,19 @@ def test_stories_can_be_searched_and_sorted(app):
     expect(page.locator(".story")).to_have_count(5)
     page.get_by_label("Search stories").fill("number 3")
     expect(page.locator(".story")).to_have_count(1)
+    clear = _button(page, "Clear the search")
     page.get_by_label("Search stories").fill("nothing like this")
     expect(page.get_by_text("No story matches.")).to_be_visible()
+    clear.click()
+    expect(page.locator(".story")).to_have_count(5)
+    expect(page.get_by_label("Search stories")).to_be_focused()  # to go on typing
+    assert page.locator(".stories .search > button").evaluate("(el) => el.inert && getComputedStyle(el).opacity === '0'")
+    page.keyboard.type("number 2")
+    expect(page.locator(".story")).to_have_count(1)
+    page.keyboard.press("Escape")  # does the same first
+    expect(page.locator(".story")).to_have_count(5)
+    page.keyboard.press("Escape")
+    expect(page.locator("section.seats")).to_be_visible()
 
 
 ARTICLE = "\n\n".join(f"Paragraph {i}. " + "What happened to the price of ether, and why it matters to those who hold some. " * 4 for i in range(1, 7))
@@ -1293,7 +1346,6 @@ def test_failed_article_preload_is_not_retried_in_a_loop(app, monkeypatch):
     _start_with_market_data(app)
     _with_news(app, 6)
     engine = app.dash.engine
-    engine.preload_intel_articles = True
     asked = []
     monkeypatch.setattr(engine.llm_client, "write", lambda *_, **__: asked.append(1))
     poll = app.dash._bridge.get_state_delta
@@ -1306,7 +1358,126 @@ def test_failed_article_preload_is_not_retried_in_a_loop(app, monkeypatch):
     page = app.open()
     _button(page, "News").click()
     page.wait_for_timeout(5_000)
-    assert 1 <= len(asked) <= 6, f"{len(asked)} article requests for 6 stories in 5 seconds"
+    assert len(asked) == 1, f"{len(asked)} article requests in 5 seconds"
+
+
+def test_the_newest_articles_are_loaded_ahead_one_after_another(app):
+    """Not all of them: the free requests are needed more for the one that somebody opens."""
+    _start_with_market_data(app)
+    _with_news(app, 8)
+    app.stubs["get_event_article"] = {"ok": True, "article": ARTICLE}
+    page = app.open()
+    _button(page, "News").click()
+    page.wait_for_timeout(1_500)
+    ids = [s.id for s in app.dash.engine.macro_commander.stories]
+    assert app.called("get_event_article") == [[ids[0]]]
+    for _ in range(8):
+        page.evaluate("async () => { quietUntil = 0; readAhead(); await new Promise((done) => setTimeout(done, 60)); }")
+    assert app.called("get_event_article") == [[i] for i in ids[:5]]
+    page.evaluate("async () => { articles.clear(); quietUntil = 0; D.load_articles_ahead = false; readAhead(); }")
+    assert len(app.called("get_event_article")) == 5
+
+
+WRITTEN = """> [DOWN WEAK] Money leaves the funds, and **1.55 billion** dollars left in December.
+
+- The **fastest** fall since 2020.
+- Bitcoin holds 40,800.
+
+# Outflows weaken the rebound
+
+One thought. **Not closed
+
+## What comes next
+1. A day without outflows
+---
+* 5 January: the fee decision"""
+
+
+def test_an_article_says_first_what_it_means(app):
+    """The verdict and the facts stand in boxes, the rest under headings. Nothing of the marks Gemini writes is left."""
+    _start_with_market_data(app)
+    _with_news(app, 2)
+    news = app.dash.engine.macro_commander
+    news.stories[0].link, news.stories[0].ts = "https://example.com/one", time.time() - 40 * 60
+    news._show()
+    app.dash.engine.publish()
+    app.stubs.update(get_event_article={"ok": True, "article": WRITTEN}, open_story={"ok": True})
+    page = app.open()
+    _button(page, "News").click()
+    page.locator(".story").nth(0).click()
+    reader = page.locator(".reader")
+    expect(reader.locator(".verdict")).to_contain_text("For the price of ETHDown, weakMoney leaves the funds, and 1.55 billion dollars left in December.")
+    assert reader.locator(".verdict .rb span").evaluate("(el) => el.style.color") == "var(--down)"
+    assert reader.locator(".box .points li").all_inner_texts() == ["The fastest fall since 2020.", "Bitcoin holds 40,800."]
+    assert reader.locator(".head").all_inner_texts() == ["Outflows weaken the rebound", "What comes next"]
+    assert reader.locator(".flow > .points li").all_inner_texts() == ["A day without outflows", "5 January: the fee decision"]
+    assert reader.locator(".flow b").all_inner_texts() == ["1.55 billion", "fastest"] and "*" not in reader.locator(".flow").inner_text()
+    # What the price did since, and the way to the source
+    since = page.evaluate("moveSince(D.events[0].ts)")
+    expect(reader.locator(".since")).to_contain_text("ETH since then")
+    expect(reader.locator(".since [role=img]")).to_have_attribute("aria-label", f"{'+' if since >= 0 else chr(0x2212)}{abs(since):.2f}%")
+    _button(reader, "Original").click()
+    assert app.called("open_story") == [[news.stories[0].id]]
+    page.locator(".story").nth(1).click()
+    expect(_button(reader, "Original")).to_have_count(0)  # this one has no page
+
+
+@pytest.mark.parametrize("text, call", [
+    ("[DOWN WEAK] Money leaves.", ["Down, weak", -1]), ("[UP, STRONG]: Money comes.", ["Up, strong", 1]), ("[NONE WEAK] It is about silver.", ["No effect", 0]),
+    ("Money leaves.", None), ("[", None), ("[SOON] Money", None),
+])
+def test_the_direction_before_a_verdict_is_read(app, text, call):
+    app.open(arena=False)
+    assert app.page.evaluate("(text) => callOf(text)", text) == call
+
+
+def test_a_wall_of_text_is_cut_between_sentences_and_nothing_is_lost(app):
+    page = app.open(arena=False)
+    chinese = "比特幣技術面浮現上升三角形，分析師看好短線反彈。成交量在過去一週持續放大，顯示買盤正在回流市場。不過宏觀環境仍有變數，利率決策可能改變資金流向。" * 8
+    english = ("Bitcoin forms a rising triangle, and analysts expect a rebound soon. Volume grew all week, which shows that buyers return. " * 8).strip()
+    for text in (chinese, english):
+        pieces = page.evaluate("(text) => piecesOf(text)", text)
+        assert len(pieces) >= 3 and all(kind == "text" and piece[-1] in "。." for kind, piece in pieces)
+        assert "".join(piece for _, piece in pieces).replace(" ", "") == text.replace(" ", "")
+    posts = "Steve_L [Bullish]: $BTC.X up https://example.com/a/b\ndoctor.who: be careful: it moves\nand a line of its own"
+    assert page.evaluate("(text) => postsOf(text)", posts) == [["Steve_L", "Bullish", "$BTC.X up"], ["doctor.who", None, "be careful: it moves"]]
+    assert page.evaluate("(text) => postsOf(text)", "Bitcoin rose. Note: this is one text.") == []
+
+
+def test_what_stands_behind_the_direction(app):
+    """Which stories weigh how much, what the bots do, and how Gemini does in one line that opens."""
+    _start_with_market_data(app)
+    assert app.dash.config_manager.set_gemini_api_key(FAKE_KEY)
+    _with_news(app, 3)
+    _open_trades(app)
+    news = app.dash.engine.macro_commander
+    for story, title in zip(news.stories, ("Ether funds take in money", "Large bank closes its desk", "Memory prices may rise")):
+        story.title, story.told = title, {"en": (title, "Summary.")}
+    news.stories[1].urgency, news.stories[1].sentiment = 10, -0.9
+    news._show()
+    app.dash.engine.publish()
+    page = app.open()
+    _button(page, "News").click()
+    weights = page.locator(".reason")
+    expect(weights.first).to_contain_text("Large bank closes its desk")
+    shares = [int(re.search(r"(\d+)%", text)[1]) for text in weights.all_inner_texts()]
+    assert shares == sorted(shares, reverse=True) and 98 <= sum(shares) <= 102 and len(shares) == 3
+    _button(page, "What the bots do").click()
+    assert weights.count() == 5
+    weights.filter(has_text="Trailing Guard").click()
+    expect(page.get_by_role("dialog", name="Trailing Guard")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(_button(page, "What the bots do")).to_have_attribute("aria-pressed", "true")
+    # Gemini has no requests left: the line says so, and not that it is connected
+    card = page.get_by_role("region", name="Gemini", exact=True)
+    expect(card).to_contain_text("Connected")
+    for model in ("gemini-helium", "gemini-3.5-flash-lite"):
+        app.dash.engine.llm_client._leave_alone(model, "quota", 0.0)
+    app.dash.engine.publish()
+    expect(card).to_contain_text("Quota reached. Next try in about 15 min", timeout=3_000)
+    assert "Connected" not in card.inner_text() and "Requests" not in card.inner_text()
+    _button(card, "Gemini in detail").click()
+    expect(card).to_contain_text("Requests since the start")
 
 
 # --- Controls ----------------------------------------------------------------------
@@ -1483,7 +1654,7 @@ def test_nothing_on_the_chart_covers_a_label(app, width, height):
             found[state] = covered
 
     for seat in ("Aggressive", "ORB Breakout", "Conservative", "Session Mean"):
-        page.locator(f'.mark[title^="{seat}"]').evaluate("(el) => el.click()")
+        page.locator(f'.mark[aria-label^="{seat}"]').evaluate("(el) => el.click()")
         look(seat)
     for price in (3041.0, 3047.5, 3052.25, 3059.0):
         app.tick(price)
@@ -1528,16 +1699,28 @@ def _settings(app, tab: str = "Gemini"):
 def test_key_can_be_saved_and_removed_in_settings(app):
     _start_with_market_data(app)
     dialog = _settings(app)
-    dialog.get_by_label("API key").fill(FAKE_KEY)
-    _button(dialog, "Check and save").click()
+    field = dialog.get_by_label("API key")
+    field.fill(FAKE_KEY)
+    _button(dialog, "Test").click()
     expect(dialog).to_contain_text("It works.")
     assert app.disk_config()["gemini_api_key"].startswith(DPAPI_PREFIX)
-    expect(dialog.get_by_label("API key")).to_have_value("")  # never shown again
+    expect(field).to_have_count(0)  # never shown again
 
-    _button(dialog, "Data and legal").click()
+    # The one that is saved can be tested again and changed. Esc takes a change back, and only then leaves the settings.
+    app.stubs["test_key"] = {"ok": False, "error": "This key has no requests left right now. Try again later"}
+    _button(dialog, "Test").click()
+    expect(dialog.get_by_role("status")).to_have_text("This key has no requests left right now. Try again later")
+    _button(dialog, "Change").click()
+    field.fill("something else")
+    app.page.keyboard.press("Escape")
+    expect(dialog).to_contain_text("Key saved")
+    _button(dialog, "Remove").click()
+    _button(app.page, "Keep the key").click()
+    expect(dialog).to_contain_text("Key saved")  # back where the question was asked
     _button(dialog, "Remove").click()
     _button(app.page, "Remove key").click()
     expect(app.page.get_by_text("The key was removed")).to_be_visible()
+    expect(field).to_have_value("")
     assert app.dash.config_manager.get_gemini_api_key() == ""
 
 
@@ -1557,6 +1740,7 @@ def test_models_can_be_chosen_and_the_page_says_which_one_answers(app):
     app.dash.engine.publish()
     _button(app.page, "News").click()
     card = app.page.get_by_role("region", name="Gemini", exact=True)
+    _button(card, "Gemini in detail").click()
     expect(card).to_contain_text("Gemini 4 Hydrogen takes no more requests for now, so Gemini 3.5 Flash-Lite reads the news")
     expect(card).to_contain_text("Connected")
 
@@ -1647,12 +1831,12 @@ def test_delete_all_data_shows_the_real_outcome(app, result, title, text):
 # --- Languages ----------------------------------------------------------------------
 
 # What may stand in a Chinese page in Latin letters: names, units and keys
-LATIN = {"TradeBot", "ETH", "USD", "BTC", "Gemini", "Google", "API", "RSI", "ATR", "CSV", "UTC", "Windows", "K", "x", "token", "Helium", "Hydrogen", "Flash", "Lite", "English", "SEC"} | set("TECFHRS")
+LATIN = {"TradeBot", "ETH", "USD", "BTC", "Gemini", "Google", "API", "RSI", "ATR", "CSV", "UTC", "Windows", "K", "x", "token", "Helium", "Hydrogen", "Flash", "Lite", "English", "SEC", "Alt", "Esc"} | set("TECFHRS")
 SAID_JS = """() => {
   const found = new Set(), seen = (el) => el.getClientRects().length > 0;
   const walk = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) { const el = walk.currentNode.parentElement; if (seen(el) && !el.closest('.story .title, .lead .title, .reader h2, .brief, .flow, .doc')) found.add(walk.currentNode.data); }
-  for (const el of document.querySelectorAll('#sky, #app *')) if (seen(el)) for (const name of ['aria-label', 'title', 'placeholder']) if (el.getAttribute(name)) found.add(el.getAttribute(name));
+  while (walk.nextNode()) { const el = walk.currentNode.parentElement; if (seen(el) && !el.closest('.story .title, .lead .title, .reader h2, .headline, .brief, .flow, .doc')) found.add(walk.currentNode.data); }
+  for (const el of document.querySelectorAll('#sky, #app *')) if (seen(el)) { for (const name of ['aria-label', 'title', 'placeholder']) if (el.getAttribute(name)) found.add(el.getAttribute(name)); if (el.tip) [].concat(el.tip).forEach((text) => found.add(text)); }
   return [...found];
 }"""
 
@@ -1703,18 +1887,21 @@ def test_no_english_is_left_in_a_chinese_page(app, language):
     page.keyboard.press("Control+k")
     look("commands")
     page.keyboard.press("Escape")
+    page.evaluate("open('settings', { settings: 'ai', changing: true, key: 'x' })")
+    look("another key")
+    page.evaluate("stepBack()")
     _button(page, t("Settings")).click()
     for tab in ("Gemini", t("Appearance"), t("Language"), t("Data and legal")):
         _button(page.locator(".tabs"), tab).click()
         look(tab)
     page.keyboard.press("Escape")
     for name in ("exit", "reset", "wipe", "wiping", "unkey", "offline"):
-        page.evaluate("(name) => ask(name)", name)
+        page.evaluate("(name) => open(name)", name)
         look(name)
-        page.evaluate("close()")
-    page.evaluate("S.said = 'Could not delete: x. Close any program that uses these files, then try again.'; ask('kept')")
+        page.evaluate("stepBack()")
+    page.evaluate("S.said = 'Could not delete: x. Close any program that uses these files, then try again.'; open('kept')")
     look("kept")
-    page.evaluate("close()")
+    page.evaluate("stepBack()")
     page.keyboard.press("2")
     look("news")
     page.locator(".story").first.click()
@@ -1722,6 +1909,8 @@ def test_no_english_is_left_in_a_chinese_page(app, language):
     for bias in ("BIDIRECTIONAL", "LONG_ONLY", "SHORT_ONLY", "HOLD_CASH"):
         page.evaluate("(bias) => { D = { ...D, direction: { ...D.direction, bias } }; draw(); }", bias)
         look(bias)
+    page.evaluate("set({ reasons: 'bots', gemini: true })")
+    look("the bots and Gemini")
     page.evaluate("S.page = 'key'; draw()")
     look("first start")
     page.evaluate("S.page = 'look'; draw()")
@@ -1732,6 +1921,173 @@ def test_no_english_is_left_in_a_chinese_page(app, language):
     left = {place: [text for text in said if set(re.findall(r"[A-Za-z]+", text)) - LATIN - allowed] for place, said in english.items()}
     assert {place: said for place, said in left.items() if said} == {}
     assert page.evaluate("document.documentElement.lang") == language
+
+
+# --- The way back -------------------------------------------------------------------------
+
+# Takes every way of up to three steps, and asks after each one that opens something: does one step back lead to the same place?
+WAYS_BACK_JS = """() => {
+  const [a, b] = D.events.map((e) => e.id), place = () => JSON.stringify([S.view, S.side && isNarrow(), S.open, S.view === 'news' && S.story]), wrong = [];
+  const list = () => S.view === 'news' && !(S.side && isNarrow()) && !S.open;
+  const steps = {
+    arena: [() => visit('arena')], news: [() => visit('news')], 'all news': [() => !S.open && onward({ view: 'news', side: false }), true], panel: [() => isNarrow() && !S.side && !S.open && onward({ side: true, open: '' }), true],
+    'story a': [() => !S.open && showStory(a), () => !list()], 'story b': [() => !S.open && showStory(b), () => !list()],
+    ...Object.fromEntries(['seat', 'evolution', 'settings', 'find', 'reset', 'exit'].map((name) => [name, [() => open(name), () => ![S, ...S.way].some((p) => p.open === name)]]))
+  };
+  const keep = () => ({ view: S.view, side: S.side, story: S.story, open: S.open, way: S.way }), names = Object.keys(steps);
+  let count = 0, longest = 0;
+  const walk = (from, path) => {
+    for (const name of names) {
+      Object.assign(S, structuredClone(from)); S.doc = null; S.changing = false; S.find = '';
+      const [act, opens] = steps[name], leads = typeof opens === 'function' ? opens() : opens, before = place();
+      act(); count++;
+      const after = keep(), way = [...path, name].join(' > ');
+      if (leads && place() !== before) { goBack(); if (place() !== before) wrong.push(way + ': back leads to ' + place() + ' instead of ' + before); Object.assign(S, structuredClone(after)); }
+      let n = 0; while ((S.open || S.way.length || S.side && isNarrow()) && n++ < 30) goBack();
+      longest = Math.max(longest, n);
+      if (place() !== JSON.stringify(['arena', false, '', false])) wrong.push(way + ': ends in ' + place());
+      if (path.length < 2) walk(structuredClone(after), [...path, name]);
+    }
+  };
+  walk(structuredClone(keep()), []);
+  Object.assign(S, { view: 'arena', side: false, open: '', way: [] }); draw();
+  return { count, longest, wrong: wrong.slice(0, 12) };
+}"""
+
+
+@pytest.mark.parametrize("width, height", [(1920, 1009), (1280, 649)])
+def test_whatever_is_closed_leads_back_to_where_it_was_opened(app, width, height):
+    _start_with_market_data(app)
+    _with_news(app, 3)
+    app.stubs.update(get_event_article={"ok": True, "article": ARTICLE}, cancel_shutdown_prompt={})
+    page = app.open()
+    page.set_viewport_size({"width": width, "height": height})
+    found = page.evaluate(WAYS_BACK_JS)
+    assert found["wrong"] == [] and found["count"] > 1500 and found["longest"] <= 5, found
+
+
+def test_the_way_back_with_real_keys_and_clicks(app):
+    app.page.emulate_media(reduced_motion="no-preference")
+    _start_with_market_data(app)
+    _with_news(app, 3)
+    app.stubs.update(get_event_article={"ok": True, "article": ARTICLE}, cancel_shutdown_prompt={})
+    page = app.open()
+    page.wait_for_timeout(1_200)
+    where = lambda: page.evaluate("[S.view, S.open, S.scene]")  # noqa: E731
+    tools = page.get_by_role("group", name="App controls")
+    # A question and a text in the settings lead back into them, and the focus returns to the button
+    _button(tools, "Settings").focus()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Settings")
+    _button(dialog, "Data and legal").click()
+    _button(dialog, "Reset").click()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
+    expect(_button(dialog, "Data and legal")).to_have_attribute("aria-pressed", "true")
+    _button(dialog, "Terms").click()
+    expect(dialog.locator(".doc")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(_button(dialog, "Reset")).to_be_visible()
+    page.wait_for_timeout(300)
+    page.keyboard.press("Escape")
+    expect(_button(tools, "Settings")).to_be_focused()
+    # A story from the market, and a double click on what closes something: only that one closes
+    page.locator(".market .lead").click()
+    expect(page.locator(".reader")).to_be_visible()
+    page.keyboard.press("Control+k")
+    page.wait_for_timeout(300)
+    page.keyboard.type("settin")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(500)
+    _button(dialog, "Close").dblclick()
+    page.wait_for_timeout(500)
+    assert where() == ["news", "find", ""]
+    page.keyboard.press("Escape")  # empties the field
+    page.keyboard.press("Escape")
+    # The chart alone leads back to the page it was before, and a question over an order to the order
+    page.keyboard.press("h")
+    page.wait_for_timeout(700)
+    assert where() == ["arena", "", "alone"]
+    page.keyboard.press("Escape")
+    assert where() == ["news", "", ""]
+    page.evaluate("window.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true }))")  # the button for back of a mouse
+    assert where() == ["arena", "", ""]
+    page.wait_for_timeout(700)
+    page.locator(".seat.you .bu").click()
+    page.wait_for_timeout(1_200)
+    page.evaluate("window.promptShutdownSave()")
+    page.wait_for_timeout(200)
+    page.keyboard.press("Escape")
+    assert where() == ["arena", "", "order"] and app.called("cancel_shutdown_prompt") == [[]]
+    # In a field Esc takes back what was typed, and nothing else
+    size = page.locator(".order").get_by_label("Size in ETH")
+    was = size.input_value()
+    size.focus()
+    size.fill("3")
+    page.keyboard.press("Escape")
+    expect(size).to_have_value(was)
+    assert where() == ["arena", "", "order"]
+    page.keyboard.press("Escape")
+    page.wait_for_function("S.scene === ''")
+    assert where() == ["arena", "", ""]
+
+
+def test_escape_leaves_the_full_screen_last(app):
+    _start_with_market_data(app)
+    app.stubs["toggle_fullscreen"] = None
+    page = app.open()
+    page.keyboard.press("Escape")
+    assert app.called("toggle_fullscreen") == []
+    page.evaluate("Object.defineProperty(screen, 'height', { get: () => innerHeight })")
+    page.keyboard.press("s")
+    page.keyboard.press("Escape")
+    assert app.called("toggle_fullscreen") == []
+    page.keyboard.press("Escape")
+    assert app.called("toggle_fullscreen") == [[]]
+
+
+def test_the_last_commands_are_at_hand(app):
+    _start_with_market_data(app)
+    page = app.open()
+    page.keyboard.press("Control+k")
+    finder = page.get_by_role("dialog", name="Find a command")
+    expect(finder).to_contain_text("What you choose here can be found again in this place.")
+    field, first = finder.get_by_role("textbox"), finder.locator(".command").first
+    expect(field).to_be_focused()
+    top, high = first.bounding_box()["y"], finder.bounding_box()["height"]
+    page.keyboard.type("averag")
+    expect(finder).to_contain_text("No command matches.")
+    assert finder.bounding_box()["height"] == high  # nothing jumps while somebody types
+    _button(finder, "Clear the search").click()
+    page.keyboard.type("go to n")
+    page.keyboard.press("Enter")
+    expect(page.locator(".view.news")).to_be_visible()
+    page.keyboard.press("Control+k")
+    assert first.bounding_box()["y"] == top
+    _button(finder.locator(".recent"), "Go to News").click()
+    expect(finder).to_have_count(0)
+    page.wait_for_timeout(500)
+    assert app.disk_config()["look"]["recent"] == ["news"]
+    page = app.open()  # also after a restart
+    page.keyboard.press("Control+k")
+    _button(finder, "Clear").click()
+    expect(finder).to_contain_text("What you choose here can be found again in this place.")
+
+
+def test_icons_tell_what_they_do(app):
+    _start_with_market_data(app)
+    page = app.open()
+    tip = page.locator(".tooltip")
+    for name, key in (("Pause quotes", "Space"), ("Show only the chart", "H"), ("Save and exit", "Alt F4")):
+        button = page.locator(f'.tools [aria-label="{name}"]')
+        button.hover()
+        expect(tip).to_have_text(name + key)
+        page.wait_for_timeout(300)
+        box, at = tip.bounding_box(), button.bounding_box()
+        assert box["x"] > at["x"] + at["width"] and abs(box["y"] + box["height"] / 2 - at["y"] - at["height"] / 2) < 2
+    page.mouse.move(900, 400)
+    expect(tip).not_to_have_class(re.compile(r"\bon\b"))
+    assert page.locator("#app [title]").count() == 0  # none of Windows next to it
 
 
 def test_the_language_is_changed_in_settings(app):

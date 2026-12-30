@@ -95,6 +95,15 @@ def test_only_known_links_are_opened(api, monkeypatch):
     assert api.open_external_url("https://aistudio.google.com/apikey") == {"ok": True} and len(opened) == 1
 
 
+def test_only_the_page_of_a_known_story_is_opened(app, api, monkeypatch):
+    opened = []
+    monkeypatch.setattr(module.webbrowser, "open", lambda url: opened.append(url) or True)
+    news = app.engine.macro_commander
+    news.stories = [Story("Outlet", "crypto", title, time.time(), link=link) for title, link in (("One", "https://example.com/one"), ("Two", ""), ("Three", "file:///C:/Windows"))]
+    assert [api.open_story(s.id)["ok"] for s in news.stories] == [True, False, False] and not api.open_story("https://example.com")["ok"]
+    assert opened == ["https://example.com/one"]
+
+
 def test_the_terms_that_ship_are_shown(api):
     for name, words in (("privacy", "Gemini"), ("terms", "virtual"), ("licenses", "MIT")):
         assert words in api.get_legal_doc(name)["content"]
@@ -159,6 +168,23 @@ def test_a_key_is_stored_only_after_google_accepted_it(app, api, monkeypatch):
     assert app.engine.llm_client.api_key == KEY and app.engine.started and api.get_state()["ai"]["online"]
 
 
+def test_the_stored_key_can_be_tested(app, api, monkeypatch):
+    app.config_manager.set_gemini_api_key(KEY)
+    app.engine.llm_client.use(api_key=KEY)
+    answers = [(False, "Google does not accept this key"), (True, "")]
+    monkeypatch.setattr(app.engine.llm_client, "check", lambda key=None: answers.pop(0))
+    assert api.test_key() == {"ok": False, "error": "Google does not accept this key"} and api.get_state()["ai"]["trouble"] == "connection"
+    assert api.test_key() == {"ok": True} and api.get_state()["ai"]["online"] and api.get_state()["ai"]["trouble"] == ""
+
+
+def test_only_what_can_be_a_key_leaves_the_clipboard(api, monkeypatch):
+    for copied, key in ((f"  '{KEY}'\r\n", KEY), ("", None), ("my secret password, which is no key", None), ("短", None), ("x" * 201, None)):
+        monkeypatch.setattr(module.clipboard, "text", lambda copied=copied: copied)
+        answer = api.paste_key()
+        assert answer == ({"ok": True, "key": KEY} if key else {"ok": False, "error": "There is no key to paste. Copy it first"}), copied
+        assert key or heard(answer["error"])
+
+
 def test_a_key_that_cannot_be_encrypted_does_not_start_the_app(app, api, monkeypatch):
     monkeypatch.setattr(app.engine.llm_client, "check", lambda key: (True, ""))
     monkeypatch.setattr(app.config_manager, "set_gemini_api_key", lambda key: {"ok": False, "error": "Windows could not encrypt the key, so it was not saved. Try again"})
@@ -179,11 +205,11 @@ def test_the_key_can_be_removed_while_the_app_runs(app, api):
 
 def test_another_model_is_used_at_once_and_kept(app, api):
     assert api.update_ai_preferences(model="gemini-of-my-dreams") == {"ok": False, "error": "Unknown model: gemini-of-my-dreams"}
-    assert api.update_ai_preferences(model=ALLOWED_GEMINI_MODELS[1], preload_articles=True) == {"ok": True, "gemini_model": ALLOWED_GEMINI_MODELS[1], "preload_intel_articles": True}
-    assert app.engine.llm_client.model == ALLOWED_GEMINI_MODELS[1] and api.get_state()["preload_intel_articles"]
+    assert api.update_ai_preferences(model=ALLOWED_GEMINI_MODELS[1], load_ahead=False) == {"ok": True, "gemini_model": ALLOWED_GEMINI_MODELS[1], "load_articles_ahead": False}
+    assert app.engine.llm_client.model == ALLOWED_GEMINI_MODELS[1] and not api.get_state()["load_articles_ahead"]
     app.engine.stop()
     later = ArenaDashboard()
-    assert later.engine.llm_client.model == ALLOWED_GEMINI_MODELS[1] and later.engine.preload_intel_articles
+    assert later.engine.llm_client.model == ALLOWED_GEMINI_MODELS[1] and not later.engine.load_articles_ahead
     later.engine.stop()
 
 

@@ -80,7 +80,7 @@ def test_a_key_of_an_earlier_version_is_taken_over(settings, stored):
     settings.config_file.write_text(json.dumps({"gemini_api_key": stored}), encoding="utf-8")
     if stored == KEY:
         with no_dpapi():
-            assert settings.get_gemini_api_key() == KEY and settings.save_config({"preload_intel_articles": True})
+            assert settings.get_gemini_api_key() == KEY and settings.save_config({"load_articles_ahead": True})
             assert on_disk(settings)["gemini_api_key"] == KEY  # nothing is lost meanwhile
     assert again(settings).get_gemini_api_key() == KEY
     assert on_disk(settings)["gemini_api_key"].startswith(DPAPI_PREFIX)
@@ -90,7 +90,7 @@ def test_a_file_in_use_is_not_replaced_by_defaults(settings):
     settings.set_gemini_api_key(KEY)
     before = settings.config_file.read_bytes()
     with patch.object(Path, "read_text", side_effect=PermissionError("locked")):
-        assert settings.save_config({"preload_intel_articles": True}) is False
+        assert settings.save_config({"load_articles_ahead": True}) is False
         assert settings.set_gemini_api_key(OTHER_KEY)["ok"] is False
         assert settings.get_gemini_model() == DEFAULT_GEMINI_MODEL
     assert settings.config_file.read_bytes() == before
@@ -121,10 +121,23 @@ def test_what_a_later_version_stored_is_kept(settings):
 
 
 def test_a_model_that_is_no_longer_offered_becomes_the_default(settings):
-    settings.save_config({"gemini_model": "gemini-3-flash-preview", "preload_intel_articles": "yes"})
-    assert settings.get_gemini_model() == DEFAULT_GEMINI_MODEL and settings.get_preload_intel_articles() is False
-    settings.save_config({"gemini_model": ALLOWED_GEMINI_MODELS[-1], "preload_intel_articles": True})
-    assert settings.get_gemini_model() == ALLOWED_GEMINI_MODELS[-1] and settings.get_preload_intel_articles() is True
+    settings.save_config({"gemini_model": "gemini-3-flash-preview"})
+    assert settings.get_gemini_model() == DEFAULT_GEMINI_MODEL
+    settings.save_config({"gemini_model": ALLOWED_GEMINI_MODELS[-1]})
+    assert settings.get_gemini_model() == ALLOWED_GEMINI_MODELS[-1]
+
+
+def test_articles_are_loaded_ahead_until_the_user_switches_it_off(settings):
+    assert settings.loads_articles_ahead()
+    settings.config_file.write_text(json.dumps({"preload_intel_articles": False}), encoding="utf-8")  # what 4.1 wrote down for everybody
+    assert settings.loads_articles_ahead()
+    assert settings.save_config({"load_articles_ahead": False}) and not again(settings).loads_articles_ahead()
+
+
+def test_only_what_was_chosen_is_written_down(settings):
+    """Or a default could never be told from a choice, and never change in a later version."""
+    settings.save_look({"sky": "dark"})
+    assert set(on_disk(settings)) == {"look"}
 
 
 def test_who_was_set_up_with_an_earlier_version_is_not_asked_again(settings):
@@ -139,7 +152,20 @@ def test_choices_are_kept_and_unknown_names_ignored(settings):
     assert settings.get_look() == DEFAULT_LOOK
     assert settings.save_look({"sky": "dark", "language": "zh-Hans", "averages": False, "candle_minutes": 15, "gemini_api_key": "x"})
     assert again(settings).get_look() == {**DEFAULT_LOOK, "sky": "dark", "language": "zh-Hans", "averages": False, "candle_minutes": 15}
-    assert on_disk(settings)["gemini_api_key"] == ""
+    assert "gemini_api_key" not in on_disk(settings)
+
+
+def test_whoever_competes_has_joined(settings):
+    """Before 4.2 only the tick was stored. Taken off later on, it does not take the seat away."""
+    settings.config_file.write_text(json.dumps({"look": {"compete": True}}), encoding="utf-8")
+    assert settings.get_look()["seated"] and settings.save_look({"compete": False}) and settings.get_look()["seated"]
+
+
+def test_the_last_commands_are_kept(settings):
+    settings.save_look({"recent": ["trade", "<b>", 5, "not a name", "x" * 30, *(f"c{i}" for i in range(9))]})
+    assert again(settings).get_look()["recent"] == ["trade", "c0", "c1", "c2", "c3", "c4"]
+    settings.save_look({"recent": "trade"})
+    assert settings.get_look()["recent"] == [] == DEFAULT_LOOK["recent"]
 
 
 def test_wrong_kinds_of_values_fall_back(settings):

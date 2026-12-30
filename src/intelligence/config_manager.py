@@ -34,7 +34,7 @@ DEFAULT_SYSTEM_CONFIG: Dict[str, Any] = {
     "has_completed_onboarding": False,
     "gemini_api_key": "",
     "gemini_model": DEFAULT_GEMINI_MODEL,
-    "preload_intel_articles": False,
+    "load_articles_ahead": True,  # until 4.1 it was off and had another name, and was stored without anybody having chosen it
 }
 # How the page looks and behaves. Only these names are stored, each with the type of its default.
 LANGUAGES = ("en", "zh-Hant", "zh-Hans")
@@ -43,11 +43,14 @@ DEFAULT_LOOK: Dict[str, Any] = {
     "language": "en",  # of the page, and of the news once Gemini has read them
     "sky": "auto",  # background: as the sun stands, by day, or at night
     "compete": False,  # rank the user's seat among the bots; off until they join
+    "seated": False,  # the user has joined once. From then on the seat is theirs, ranked or not
     "averages": True,
     "fit_orders": False,  # price scale includes every stop and target
     "fit_ticket": True,  # the same next to an order, for its own stop and target
     "candle_minutes": 1,
+    "recent": [],  # commands that were found last, the newest first
 }
+RECENT = 6
 
 
 class KeyProtectionError(RuntimeError):
@@ -113,6 +116,8 @@ def _dpapi_unprotect(stored: str) -> str:
 
 def _as_type(value: Any, default: Any) -> Any:
     """value if it is of the same kind as default (a finite number, or a name from the same list), else default."""
+    if isinstance(default, list):
+        return [name for name in value if isinstance(name, str) and name.isidentifier() and len(name) < 20][:RECENT] if isinstance(value, list) else []
     if isinstance(default, str):
         return value if value in (LANGUAGES if default in LANGUAGES else SKIES) else default
     if isinstance(default, bool) or isinstance(value, bool):
@@ -180,10 +185,11 @@ class ConfigManager:
             return {**DEFAULT_SYSTEM_CONFIG, **data, "gemini_api_key": key}
 
     def save_config(self, updates: Dict[str, Any]) -> bool:
-        """Changes some settings. False, and nothing is changed, when a key cannot be encrypted or the file cannot be used."""
+        """Changes some settings, and writes down nothing that was not chosen. False, and nothing is changed, when a key cannot
+        be encrypted or the file cannot be used."""
         try:
             with self._lock:
-                data = {**DEFAULT_SYSTEM_CONFIG, **self._read(), **updates}
+                data = {**self._read(), **updates}
                 if "gemini_api_key" in updates:
                     data["gemini_api_key"] = _dpapi_protect(updates["gemini_api_key"])
                 self._write(data)
@@ -217,14 +223,15 @@ class ConfigManager:
         model = self.load_config()["gemini_model"]
         return model if model in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
 
-    def get_preload_intel_articles(self) -> bool:
-        return self.load_config()["preload_intel_articles"] is True
+    def loads_articles_ahead(self) -> bool:
+        return self.load_config()["load_articles_ahead"] is not False
 
     def get_look(self) -> Dict[str, Any]:
         """The user's display choices, with defaults for anything missing or damaged."""
         saved = self.load_config().get("look")
         saved = saved if isinstance(saved, dict) else {}
-        return {name: _as_type(saved.get(name), default) for name, default in DEFAULT_LOOK.items()}
+        look = {name: _as_type(saved.get(name), default) for name, default in DEFAULT_LOOK.items()}
+        return {**look, "seated": look["seated"] or look["compete"]}  # whoever competes has joined, also before 4.2
 
     def save_look(self, changes: Dict[str, Any]) -> bool:
         """Stores display choices. Unknown names are ignored."""

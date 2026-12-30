@@ -15,10 +15,11 @@ import webbrowser
 
 from src import paths
 from src.data.live_engine import LiveArenaEngine
-from src.gui import window_size
+from src.gui import clipboard, window_size
 from src.gui.window_cache import WindowCache
-from src.intelligence.config_manager import ALLOWED_GEMINI_MODELS, LANGUAGES, ConfigManager
+from src.intelligence.config_manager import ALLOWED_GEMINI_MODELS, LANGUAGES, ConfigManager, clean_key
 from src.intelligence.gemini_client import GeminiClient
+from src.intelligence.material import safe_link
 from src.logging_setup import LOG_FILENAME, configure_logging
 from src.paths import log_dir as get_log_dir
 from src.single_instance import bring_to_front
@@ -171,6 +172,11 @@ class _ArenaBridgeApi:
     def get_event_article_progress(self, story_id: str) -> Dict[str, Any]:
         return self._engine.macro_commander.get_event_article_progress(story_id)
 
+    def open_story(self, story_id: str) -> Dict[str, Any]:
+        """Opens the page of a story in the browser. The page of the app names the story, never an address."""
+        link = safe_link(self._engine.macro_commander.link_of(story_id))
+        return {"ok": bool(link) and webbrowser.open(link)}
+
     # Settings and first start
 
     def get_setup_status(self) -> Dict[str, Any]:
@@ -182,7 +188,7 @@ class _ArenaBridgeApi:
             "onboarding_completed": config.is_set_up(),
             "gemini_key_configured": bool(config.get_gemini_api_key()),
             "gemini_model": config.get_gemini_model(),
-            "preload_intel_articles": config.get_preload_intel_articles(),
+            "load_articles_ahead": config.loads_articles_ahead(),
             "look": config.get_look(),
             "version": APP_VERSION,
         }
@@ -194,6 +200,17 @@ class _ArenaBridgeApi:
         if language != self._engine.macro_commander.language:
             self._engine.speak(language)
         return {"ok": saved}
+
+    def paste_key(self) -> Dict[str, Any]:
+        """What was copied last, if it can be a key. Anything else stays where it is: the page never sees it."""
+        key = clean_key(clipboard.text())
+        return {"ok": True, "key": key} if re.fullmatch(r"[!-~]{8,200}", key) else {"ok": False, "error": "There is no key to paste. Copy it first"}
+
+    def test_key(self) -> Dict[str, Any]:
+        """Asks Google whether the stored key still works."""
+        works, reason = self._engine.llm_client.try_key()
+        self._engine.publish()
+        return {"ok": True} if works else {"ok": False, "error": reason}
 
     def save_key(self, key: str) -> Dict[str, Any]:
         """Asks Google whether a key works. Only then it is encrypted, stored and used."""
@@ -223,7 +240,7 @@ class _ArenaBridgeApi:
             self._engine.publish()
         return {**saved, "gemini_key_configured": bool(self._dashboard.config_manager.get_gemini_api_key())}
 
-    def update_ai_preferences(self, model: Optional[str] = None, preload_articles: Optional[bool] = None) -> Dict[str, Any]:
+    def update_ai_preferences(self, model: Optional[str] = None, load_ahead: Optional[bool] = None) -> Dict[str, Any]:
         """Uses and stores another Gemini model, or whether articles are loaded ahead of time."""
         config = self._dashboard.config_manager
         updates: Dict[str, Any] = {}
@@ -231,15 +248,15 @@ class _ArenaBridgeApi:
             if model not in ALLOWED_GEMINI_MODELS:
                 return {"ok": False, "error": f"Unknown model: {model}"}
             updates["gemini_model"] = model
-        if preload_articles is not None:
-            updates["preload_intel_articles"] = bool(preload_articles)
+        if load_ahead is not None:
+            updates["load_articles_ahead"] = bool(load_ahead)
         if not config.save_config(updates):
             return {"ok": False, "error": "The settings could not be saved. Try again"}
         if model is not None:
             self._engine.llm_client.use(model=model)
-        self._engine.preload_intel_articles = config.get_preload_intel_articles()
+        self._engine.load_articles_ahead = config.loads_articles_ahead()
         self._engine.publish()
-        return {"ok": True, "gemini_model": config.get_gemini_model(), "preload_intel_articles": self._engine.preload_intel_articles}
+        return {"ok": True, "gemini_model": config.get_gemini_model(), "load_articles_ahead": self._engine.load_articles_ahead}
 
     def delete_all_local_data(self) -> Dict[str, Any]:
         """Deletes everything the app has saved and starts from zero. ok is only true when nothing was left behind."""
@@ -311,13 +328,13 @@ class ArenaDashboard:
         self.asked_to_close = False  # the page shows the question whether to save
         self._leaving = False
         self._lock = threading.Lock()
-        self._competed_before = self.config_manager.get_look()["compete"]
+        self._joined_before = self._joined()
         self._bridge = _ArenaBridgeApi(self)
 
     def _new_engine(self) -> LiveArenaEngine:
         config = self.config_manager
         engine = LiveArenaEngine(client=GeminiClient(config.get_gemini_api_key(), config.get_gemini_model()))
-        engine.preload_intel_articles = config.get_preload_intel_articles()
+        engine.load_articles_ahead = config.loads_articles_ahead()
         engine.macro_commander.speak(config.get_look()["language"])
         return engine
 
@@ -359,20 +376,25 @@ class ArenaDashboard:
             exports = self.config_manager.data_dir / "exports"
             shutil.rmtree(exports, ignore_errors=True)
             left += ["exports"] if exports.exists() else []
-            self._competed_before = False
+            self._joined_before = self._joined()
             configure_logging(get_log_dir())
             self.engine = self._new_engine()  # it starts when the user has set the app up again
         return left
 
     # --- Leaving ----------------------------------------------------------------------------------
 
+    def _joined(self) -> Dict[str, bool]:
+        """Whether the user has joined the bots, and is ranked among them."""
+        look = self.config_manager.get_look()
+        return {name: look[name] for name in ("compete", "seated")}
+
     def take_back_joining(self) -> None:
-        """Leaving without saving: whether the user competes with the bots goes back to how it was at the start.
+        """Leaving without saving: whether the user has joined the bots goes back to how it was at the start.
 
         Writes only when it differs, so that nothing is left behind after all local data was deleted.
         """
-        if self.config_manager.get_look()["compete"] != self._competed_before:
-            self.config_manager.save_look({"compete": self._competed_before})
+        if self._joined() != self._joined_before:
+            self.config_manager.save_look(self._joined_before)
 
     def leave(self, save: bool) -> None:
         """Ends the app, on a thread of its own: the page gets its answer before its window is gone."""

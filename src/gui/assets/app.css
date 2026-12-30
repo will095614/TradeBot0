@@ -9,9 +9,13 @@
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; transition: background-color .28s; }
 .empty { padding: 28px 16px; font-size: 15px; line-height: 23px; }
 .well { padding: 12px 16px; border-radius: 20px; background: var(--well); }
-.search { position: relative; flex: 1; }
-.search svg { position: absolute; left: 16px; top: 13px; z-index: 1; }
+.search { flex: 1; min-width: 0; }
+.search label { position: relative; flex: 1; min-width: 0; }
+.search label svg { position: absolute; left: 16px; top: 13px; z-index: 1; }
 .search input { width: 100%; height: 44px; padding: 0 16px 0 44px; font-size: 15px; }
+/* The button that empties the field comes out of its right end */
+.search > button { flex: none; width: 0; height: 36px; opacity: 0; scale: .6; overflow: hidden; transition: width .32s var(--ease), margin .32s var(--ease), opacity .2s, scale .32s var(--ease), background-color .2s; }
+.search.filled > button { width: 36px; margin-left: 8px; opacity: 1; scale: 1; }
 
 /* --- Layout. Wide: chart, panels at the side, six cards below. Smaller windows put the cards
    in two rows, and the smallest move the side panels behind a button. Inside of these, a card and the
@@ -99,6 +103,7 @@
 .bb::before { content: ""; position: absolute; left: -10px; width: 20px; height: 12px; border-radius: 8px; background: var(--pearl) center / 100% 100%; box-shadow: 0 2px 5px rgba(2,12,20,.45); }
 
 /* --- Side panels --- */
+.fit { gap: inherit; } /* all that is in a pane that takes on its height, see grows in glass.js */
 .panel { flex: none; display: flex; flex-direction: column; padding: 20px 22px 22px; gap: 16px; }
 .market .all { padding: 5px 12px; margin-right: -12px; gap: 6px; }
 .lead { text-align: left; gap: 6px; border-radius: 12px; }
@@ -155,9 +160,9 @@
 .seat .top { gap: 10px; height: 30px; }
 .seat .top h3 { flex: 0 1 auto; }
 .seat .nth { flex: 1; text-align: right; white-space: nowrap; }
-.seat.you .nth { text-align: left; }
-.seat :is(.ck, .join, .deal) { pointer-events: auto; }
-.join { flex: none; height: 32px; padding: 0 18px; font-size: 15px; font-weight: 600; }
+.seat .ck { flex: none; margin-left: auto; color: var(--muted); }
+.seat .ck[aria-checked="true"] { color: inherit; }
+.seat :is(.ck, .deal) { pointer-events: auto; }
 .seat .more { flex: none; width: 36px; height: 36px; margin-right: -8px; }
 .seat .money { margin-top: 10px; gap: 8px; align-items: baseline; }
 .seat .equity { font-size: 25px; font-weight: 560; letter-spacing: -.02em; }
@@ -196,12 +201,11 @@
   .lock { gap: 7px; font-size: 13.5px; line-height: 17px; }
   .lock .p { min-width: 96px; height: 36px; font-size: 15.5px; }
   .seat.you .body { padding-right: 172px; }
-  .seat.you .top h3 { flex: none; }
+  .seat.you .ck { margin: 0 auto 0 0; }
   .deal { position: absolute; right: 12px; top: 12px; bottom: 12px; width: 150px; margin: 0; }
   .deal button, .deal :is(.se, .bu) { height: 100%; border-radius: 16px; font-size: 14px; line-height: 18px; }
-  /* Next to its buttons the card of the user has less room: the arrow goes, the word at the check, then what the bead says and the gain */
+  /* Next to its buttons the card of the user has less room: the arrow goes, then what the bead says and the gain */
   @container seat (max-width: 451px) { .seat.you .more { display: none; } }
-  @container seat (max-width: 419px) { .seat.you .ck span { display: none; } }
   @container seat (max-width: 371px) { .seat.you .body { padding-right: 140px; } .deal { width: 122px; right: 9px; top: 9px; bottom: 9px; } .seat.you :is(.money .h3, .top h3, .eth) { display: none; } .deal .s { font-size: 12.5px; letter-spacing: -.02em; } .seat .held { font-size: 13px; } }
   @container seat (max-width: 299px) { .seat.you .body { padding-left: 13px; padding-right: 136px; } .seat.you .held { gap: 4px; font-size: 12px; letter-spacing: -.02em; } }
 }
@@ -270,6 +274,8 @@
 .turn { transition: transform var(--move) var(--ease); }
 .turn.on { transform: rotate(180deg); }
 .evolution { gap: 20px; padding: 24px 24px 0; --dy: -20px; --ds: .97; transform-origin: 50% 0; }
+.later { margin: 8px 4px 0; opacity: 0; transition: opacity .28s; }
+.later.now { opacity: 1; }
 .gen { gap: 12px; padding: 11px 0; }
 .gen span:first-child { width: 34px; font-size: 18px; font-weight: 560; }
 .gen span:nth-child(2) { flex: 1; }
@@ -291,16 +297,39 @@
 .story .w { white-space: nowrap; }
 .story .title { font-size: 17px; line-height: 23px; font-weight: 560; text-wrap: pretty; }
 .reader { grid-area: read; min-height: 0; padding: 40px 56px 0; --r: 36px; --dy: 32px; }
-.reader .from { font-size: 15px; }
-.reader h2 { margin-top: 10px; font-size: clamp(26px, 2.15vw, 44px); line-height: 1.16; font-weight: 540; letter-spacing: -.02em; text-wrap: balance; }
-.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 26px; padding: 20px 24px; border-radius: 24px; }
+.reader .from { flex: none; flex-wrap: wrap; gap: 0 16px; font-size: 15px; line-height: 40px; }
+.from .r { flex: none; gap: 6px; }
+.from .since { gap: 7px; padding: 0 8px; }
+.reader h2 { margin-top: 6px; font-size: clamp(26px, 2.15vw, 44px); line-height: 1.16; font-weight: 540; letter-spacing: -.02em; text-wrap: balance; }
+.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.gauges .tb { margin: 10px 0 6px; }
+.reader .gauges { margin-top: 26px; padding: 20px 24px; border-radius: 24px; }
 .reader .text { margin: 26px -16px 0; padding: 0 16px 32px; font-size: 18px; line-height: 29px; user-select: text; }
-.column { max-width: 660px; }
-.column p { margin-bottom: 18px; text-wrap: pretty; }
-.column .brief { font-weight: 560; }
-.text h3 { margin: 10px 0 14px; }
+.column, .reader .gauges { max-width: 760px; }
+.column p { margin-bottom: 14px; text-wrap: pretty; }
+.column .brief { margin-bottom: 22px; font-weight: 560; }
+.after h3 { margin: 26px 0 14px; }
+/* An article: what it means and the facts in boxes, then short paragraphs under headings */
+.flow b { font-weight: 650; color: #fff; }
+.box { margin-bottom: 14px; padding: 17px 22px 18px; border-radius: 22px; }
+.box .up { font-size: 14px; line-height: 20px; color: var(--accent); }
+.verdict { background: rgba(143,230,208,.13); box-shadow: var(--lit); }
+.verdict p { margin: 7px 0 0; font-size: 1.06em; font-weight: 540; }
+.verdict > .rb { font-size: 15px; line-height: 22px; gap: 14px; }
+.points { display: grid; gap: 9px; margin: 0 0 14px; padding: 0; list-style: none; }
+.box .points { margin: 10px 0 0; }
+.points li { position: relative; padding-left: 20px; text-wrap: pretty; }
+.points li::before { content: ""; position: absolute; left: 2px; top: .65em; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+.flow .head { position: relative; margin: 30px 0 9px; padding-left: 15px; font-size: 1.16em; line-height: 1.4; text-wrap: balance; }
+.flow .head::before { content: ""; position: absolute; left: 0; top: .22em; bottom: .22em; width: 4px; border-radius: 2px; background: var(--accent); }
+.posts { margin-bottom: 22px; }
+.post .r { gap: 9px; }
+.post p { margin: 1px 0 13px; font-size: .95em; line-height: 1.5; overflow-wrap: anywhere; }
 .bar { margin-top: 10px; overflow: hidden; }
 .bar i { position: absolute; left: -100%; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); }
+/* Until the first words come nobody knows how far it is: then light runs along the bar */
+.run { position: absolute; left: 0; width: 34%; height: 100%; border-radius: inherit; background: var(--accent); opacity: .75; animation: run 1.5s linear infinite; }
+@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 /* While an article opens (see unroll in app.js) it is clear down to its edge, which fades out */
 .flow { position: relative; }
 .opening { mask: var(--solid) top / 100% calc(var(--open) - 84px) no-repeat, var(--fade) 0 calc(var(--open) - 84px) / 100% 84px no-repeat; }
@@ -313,14 +342,27 @@
 .act { gap: 14px; font-size: 16px; line-height: 24px; }
 .act .w { width: 130px; flex: none; }
 .news .side { gap: 16px; }
-.direction .title { font-size: 32px; line-height: 38px; font-weight: 560; letter-spacing: -.015em; }
-.direction p { margin-top: 8px; font-size: 15px; line-height: 23px; text-wrap: pretty; }
-.pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
-.plain { gap: 10px; font-size: 15px; line-height: 22px; }
-@container side (max-height: 529px) { :is(.direction, .gemini) { padding: 14px 20px 16px; gap: 10px; } .direction .title { font-size: 27px; line-height: 32px; } .direction p { margin-top: 4px; font-size: 14px; line-height: 20px; } .pairs { gap: 8px 20px; } }
-@container side (max-height: 449px) { .direction p { display: none; } }
-@media (max-width: 1659px), (max-height: 899px) { .reader { padding: 26px 32px 0; } .gauges { margin-top: 16px; padding: 14px 18px; gap: 20px; } .reader .text { margin-top: 18px; font-size: 16px; line-height: 26px; } }
-@media (max-width: 1299px), (max-height: 779px) { .news { grid-template: "head head" 64px "list read" minmax(0, 1fr) / minmax(300px, 4fr) minmax(0, 6fr); } .newshead { padding-right: 252px; } .stories .sg { display: none; } }
+.direction .title { margin-top: 2px; font-size: 32px; line-height: 38px; font-weight: 560; letter-spacing: -.015em; }
+.direction p { margin-top: 6px; font-size: 14px; line-height: 21px; text-wrap: pretty; }
+.four { display: flex; justify-content: space-between; gap: 10px; white-space: nowrap; }
+.direction .gauges { gap: 22px; font-size: 13.5px; line-height: 18px; }
+.direction .gauges .tb { margin: 7px 0 4px; }
+.reasons { flex: 1; min-height: 0; padding: 14px 14px 0; gap: 8px; }
+.reasons .sc { padding-bottom: 18px; }
+.reason { flex: none; padding: 9px 8px 10px; gap: 10px; text-align: left; border-radius: 16px; white-space: nowrap; }
+.reason .grow { gap: 2px; }
+.reason .e { display: grid; }
+.headline { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: pretty; }
+.gemini { padding: 9px 11px 9px 20px; overflow: clip; --r: 30px; }
+.gemini .r { gap: 12px; text-align: left; }
+.gemini .rb { gap: 12px; }
+.gemini .small { height: 40px; padding: 0 18px; }
+.plain { gap: 8px; padding: 12px 9px 9px 0; }
+@container side (max-height: 599px) { .direction { padding: 13px 20px 15px; gap: 11px; } .direction .title { font-size: 26px; line-height: 31px; } .direction p { margin-top: 3px; font-size: 13.5px; line-height: 19px; } }
+@container side (max-height: 559px) { .direction p { display: none; } }
+@container side (max-height: 459px) { .direction .gauges { display: none; } }
+@media (max-width: 1659px), (max-height: 899px) { .reader { padding: 26px 32px 0; } .reader .gauges { margin-top: 16px; padding: 14px 18px; gap: 20px; } .reader .text { margin-top: 18px; font-size: 16px; line-height: 26px; } }
+@media (max-width: 1299px), (max-height: 779px) { .news { grid-template: "head head" 64px "list read" minmax(0, 1fr) / minmax(300px, 4fr) minmax(0, 6fr); } .newshead { padding-right: 252px; } .stories .sg { display: none; } .reader { padding: 16px 28px 0; } .reader .from { line-height: 32px; } .reader .link { height: 32px; } .reader h2 { margin-top: 2px; font-size: 24px; } .reader .gauges { margin-top: 12px; padding: 10px 18px; } .reader .text { margin-top: 14px; } }
 
 /* --- Messages and dialogs --- */
 .toast { left: calc(50% - 245px); top: 20px; width: 380px; height: 60px; padding: 0 20px 0 12px; gap: 12px; z-index: 12; --r: 30px; --tint: rgba(10,30,42,.6); --dy: -24px; }
@@ -354,19 +396,29 @@
 @media (max-height: 800px) { .details { padding: 18px 24px 0; } .dp { height: 150px; margin-top: 12px; } .dp svg { height: 76px; } .dp .on { padding: 12px 20px; } .dp .sum { font-size: 34px; } .facts5 { margin-top: 12px; } .facts5 .val { font-size: 19px; line-height: 24px; } .twocol { margin-top: 12px; } .gene, .fillrow { padding: 6px 0; } }
 @media (max-height: 599px) { .dp { height: 104px; margin-top: 8px; } .dp svg { height: 58px; } .dp .on { padding: 8px 20px; } }
 
-.settings { width: 860px; height: 572px; padding: 20px; flex-direction: row; gap: 28px; }
+.settings { width: 860px; height: 686px; padding: 20px; flex-direction: row; gap: 28px; }
 .tabs { width: 212px; flex: none; gap: 4px; padding: 10px; border-radius: 24px; background: var(--well); }
 .tabs h2 { margin: 6px 12px 14px; }
 .tabs button { height: 44px; padding: 0 16px; font-size: 15px; text-align: left; border-radius: 16px; }
-.page { position: relative; flex: 1; min-width: 0; padding: 14px 16px 8px 0; gap: 24px; }
+.page { position: relative; flex: 1; min-width: 0; padding-top: 14px; }
+.page > .sc { gap: 24px; padding: 0 16px 26px 0; }
 .page > .round:first-child { position: absolute; right: 0; top: 0; z-index: 1; }
 .line { gap: 24px; padding: 14px 0; }
 .docs { gap: 6px; padding-top: 16px; }
 .docs button, .link { height: 40px; padding: 0 14px; }
 .link { display: flex; align-items: center; gap: 6px; }
-.keyrow { gap: 8px; margin: 12px 0 0; }
-.keyrow input { flex: 1; min-width: 0; height: 44px; padding: 0 20px; font-size: 15px; }
-.says { min-height: 44px; gap: 12px; padding-left: 4px; text-wrap: balance; }
+/* A key: its field, what can be done with it, and what came of that */
+.secret { position: relative; }
+.secret input { width: 100%; height: 48px; padding: 0 56px 0 20px; font-size: 15px; }
+.secret button { position: absolute; right: 5px; top: 5px; width: 38px; height: 38px; }
+.halves { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.halves button { height: 44px; }
+.key { height: 26px; }
+.key .link { flex: none; height: 32px; margin-right: -14px; }
+.says { min-height: 40px; gap: 9px; padding: 0 4px; }
+.keys { margin-top: 10px; padding: 14px 16px; }
+.keys .v { gap: 10px; }
+.keys .r { gap: 10px; }
 .model { height: 44px; padding: 0 16px; border-radius: 16px; font-size: 15px; }
 .skies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .skies button { display: flex; flex-direction: column; padding: 6px 6px 14px; text-align: left; border-radius: 22px; background-color: var(--well); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); transition: box-shadow .28s; }
@@ -377,15 +429,25 @@
 .dark { background: var(--dark) center / cover; }
 .auto { background: var(--auto) center / cover; }
 .sunny { margin-top: 12px; }
-@media (max-height: 640px) { .settings { height: calc(100vh - 32px); } .page { overflow: auto; gap: 16px; } }
+@media (max-height: 717px) { .settings { height: calc(100vh - 32px); padding-bottom: 12px; } .page { padding-top: 6px; } .page > .sc { gap: 14px; } .model { height: 38px; } .says { min-height: 32px; } .keys { padding: 12px 14px; } .keys .v { gap: 8px; } .secret input { height: 44px; } .secret button { top: 3px; } .halves button { height: 40px; } .line { padding: 8px 0; } }
 
-.finder { top: 0; bottom: 20vh; width: 640px; padding: 14px; gap: 8px; }
-.search.big svg { left: 18px; top: 17px; }
-.search.big input { height: 56px; padding: 0 20px 0 54px; font-size: 19px; }
-.finder .search { flex: none; }
+/* As high as with all commands, whatever is found: nothing jumps while somebody types */
+.finder { top: 0; bottom: 8vh; width: 640px; height: 760px; padding: 14px 14px 0; gap: 10px; }
+.search.big { flex: none; }
+.search.big label svg { left: 18px; top: 19px; }
+.search.big input { height: 56px; padding: 0 20px 0 50px; font-size: 19px; }
+.search.big > button { height: 44px; }
+.search.big.filled > button { width: 44px; }
+.recent { flex: none; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.recent .rb { height: 30px; padding: 0 4px 0 18px; }
+.recent .rb button { height: 30px; padding: 0 14px; font-weight: 600; }
+.recent .r { flex-wrap: wrap; height: 36px; gap: 7px; overflow: clip; } /* what has no room goes to a second line, which nobody sees */
+.recent .r .m { padding-left: 18px; }
+.recent .r button { flex: none; height: 36px; padding: 0 16px; white-space: nowrap; }
+.finder .sc { padding-bottom: 14px; }
 .command { height: 46px; flex: none; padding: 0 12px 0 18px; font-size: 16px; border-radius: 18px; }
-kbd { min-width: 24px; padding: 3px 8px; border-radius: 8px; font: inherit; font-size: 13.5px; line-height: 18px; background: rgba(255,255,255,.12); }
-@media (max-height: 779px) { .finder { bottom: 0; } .command { height: 40px; } }
+@media (max-height: 839px) { .finder { bottom: 0; height: 688px; } .command { height: 40px; } }
+@media (max-height: 719px) { .finder { height: 608px; } .command { height: 33px; font-size: 15px; } }
 
 /* --- Opening and first start --- */
 .welcome { z-index: 5; }
@@ -396,14 +458,30 @@ kbd { min-width: 24px; padding: 3px 8px; border-radius: 8px; font: inherit; font
 .words h1 { margin-top: 14px; font-size: clamp(40px, 3.7vw, 76px); line-height: 1.16; font-weight: 540; letter-spacing: -.035em; text-wrap: balance; }
 .words p { font-size: 18px; line-height: 27px; }
 .words .sub { margin-top: 20px; max-width: min(580px, 35vw); font-size: clamp(17px, 1.08vw, 22px); line-height: 1.5; text-wrap: pretty; }
-.first { right: 5.9vw; top: 50%; translate: 0 -50%; width: min(560px, 42vw); padding: 32px 32px 22px; --r: 40px; --dy: 32px; }
-.first .in1 { width: 100%; height: 60px; margin-top: 16px; padding: 0 26px; font-size: 18px; }
-.first .says { padding: 12px 6px; min-height: 68px; font-size: 15px; line-height: 21px; }
+.first { right: 5.9vw; top: 50%; translate: 0 -50%; width: min(560px, 42vw); padding: 32px; --r: 40px; --dy: 32px; }
+.steps { position: relative; overflow: clip; overflow-clip-margin: 24px; }
+.first .link { margin-right: -14px; }
+.entry { gap: 10px; margin-top: 14px; }
+.first .in1 { height: 60px; padding: 0 64px 0 26px; font-size: 18px; }
+.first .secret button { right: 8px; top: 8px; width: 44px; height: 44px; }
+.first .halves button { height: 48px; }
+.first .says { min-height: 56px; margin-bottom: 6px; font-size: 15px; line-height: 21px; }
 .first .skies { margin-top: 14px; }
+/* From one step to the next: line by line, in the way that was taken */
+.turn > * { animation: turn-in .6s var(--ease) backwards, fade-in .32s ease-out backwards; animation-delay: .1s; }
+.turn > :nth-child(2) { animation-delay: .15s; }
+.turn > :nth-child(3) { animation-delay: .2s; }
+.turn > :nth-child(n + 4) { animation-delay: .25s; }
+.turn.bye { animation: none; }
+.turn.bye > * { animation: turn-out .22s ease-in forwards, fade-out .18s ease-in forwards; }
+.steps > .bye { position: absolute; left: 0; right: 0; top: 0; }
+.backward { --from: -64px; }
+@keyframes turn-in { from { transform: translateX(var(--from, 64px)); } }
+@keyframes turn-out { to { transform: translateX(calc(var(--from, 64px) * -.5)); } }
 .first .sunny { margin-bottom: 24px; }
-@media (max-width: 1100px) { .first { padding: 26px 20px 18px; } .skies { gap: 8px; } .skies span { padding: 0 6px; } .skies .sample { height: 80px; } }
+@media (max-width: 1100px) { .first { padding: 26px 20px; } .skies { gap: 8px; } .skies span { padding: 0 6px; } .skies .sample { height: 80px; } }
 .cta { width: 100%; height: 60px; font-size: 19px; font-weight: 600; }
-.first .last { height: 50px; margin-top: 8px; }
+.first .last { height: 50px; margin: 8px 0 -14px; }
 
 /* --- Another language: the whole page fades over into it --- */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .36s; }

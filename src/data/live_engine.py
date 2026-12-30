@@ -27,6 +27,7 @@ from src.data.ws_feed import StreamingCryptoFeed
 from src.gui import view_model
 from src.intelligence.gemini_client import GeminiClient
 from src.intelligence.macro_commander import MacroCommander
+from src.intelligence.material import market_line
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,8 @@ class LiveArenaEngine(LiveTradingMixin):
         # News
         self.llm_client = client or GeminiClient()
         self.macro_commander = MacroCommander(self.llm_client)
-        self.preload_intel_articles = False
+        self.macro_commander.market = self._market_in_words
+        self.load_articles_ahead = True
         self._news_at = 0.0
 
         self.paused = False
@@ -385,6 +387,14 @@ class LiveArenaEngine(LiveTradingMixin):
     @property
     def reading_news(self) -> bool:
         return self._runs("news")
+
+    def _market_in_words(self, since: float) -> str:
+        """How prices stand, and what they did since this moment. For Gemini."""
+        with self.lock:
+            q = self.quote
+            if q is None:
+                return ""
+            return market_line(self.book.charts().values(), float(q.price), float(q.change_24h_pct), float(q.low_24h), float(q.high_24h), since, time.time())
 
     def refresh_news(self) -> bool:
         """Fetches and reads the news beside the live market. False when that is already going on."""

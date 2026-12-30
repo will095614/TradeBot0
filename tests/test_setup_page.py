@@ -78,10 +78,15 @@ def test_a_language_is_chosen_first(setup_page):
     page.get_by_role("button", name="返回").click()  # a slip can be put right
     page.get_by_role("button", name="English").click()
     expect(page.get_by_role("button", name="Install", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Back").click()
+    page.keyboard.press("Escape")  # the same as Back
     page.get_by_role("button", name="繁體中文").click()
-    page.get_by_role("button", name="閱讀").click()
-    expect(page.locator(".doc")).to_have_text("中文條款")
+    for leave in ("Escape", None):
+        page.get_by_role("button", name="閱讀").click()
+        expect(page.locator(".doc")).to_have_text("中文條款")
+        if leave:
+            page.keyboard.press(leave)
+            expect(page.locator(".doc")).to_have_count(0)
+    expect(page.get_by_role("button", name="安裝", exact=True)).to_be_visible()  # only the terms were closed
     page.get_by_role("button", name="接受", exact=True).click()
     page.get_by_role("button", name="安裝", exact=True).click()
     start = next(said for said in page.evaluate("window.__said") if said.startswith("start "))

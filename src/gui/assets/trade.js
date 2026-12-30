@@ -39,19 +39,20 @@ function skip() {
 
 /* The first time since the start the arena leaves, and two panes of glass race toward each other. Where they meet, light breaks out and a
  * wave runs through the picture, all of it slower than life. Then the candles come from the left and the order from the right: the first
- * trade is what takes the user into the ranking. Who holds something already is in with the clash, and finds the position there.
+ * trade is what takes the user into the ranking.
  * Later the card simply grows into the order, as Return shrinks it back. */
 const TOUCH_MS = 1100, STAY_MS = 2600, SLOW = 0.5;
 const WON = ['You\u2019re in', 'Six seats, one market. May the best trader win.'], MOVE = ['Your move', 'Open your first trade to take the sixth seat.'];
 let clashed = 0, battled = false;
 
-/* The seat of the user is covered until the user joins the bots. Who left them with something open keeps it in hand. */
-const locked = () => !S.look.compete && !D.you.side && !D.you.order;
+/* The seat of the user is covered until they join the bots for the first time. From then on it is theirs: whether they are ranked
+ * is only a tick on it, and what they hold and own stays as it is. */
+const locked = () => !S.look.seated && !D.you.side && !D.you.order && !D.you.closed_trades;
 function join() {
-  if (S.look.compete || S.scene && S.scene !== 'alone') return;
-  const ticket = !D.you.stopped && D.quote.price > 0 ? ticketNow() : null, first = !!ticket && !D.you.side && !D.you.order;
-  if (battled) { if (!first) look({ compete: true }); return ticket && grow({ ticket, first }); }
-  Object.assign(S, { view: 'arena', open: '', side: false, seat: 'you', typing: null, said: '', first, ticket });
+  if (!locked() || S.scene && S.scene !== 'alone') return;
+  const ticket = D.quote.price > 0 ? ticketNow() : null, first = !!ticket; // without a price they join, and trade later
+  if (battled) return first ? grow({ ticket, first }) : look({ compete: true });
+  Object.assign(S, { view: 'arena', open: '', side: false, way: [], seat: 'you', typing: null, said: '', first, ticket });
   if (calm() || !chart.ready) return enter();
   scene('rush', {}, 800);
 }
@@ -179,7 +180,7 @@ function ticketNow(side) {
 /* The card grows into the order while the other parts leave: the way of Return, backwards */
 function grow(more) {
   const card = document.querySelector('.seat.you');
-  scene('order', { grow: card && !S.scene && !calm() ? shape(card) : [orderWidth() + 60, 0], view: 'arena', open: '', side: false, seat: 'you', typing: null, said: '', ...more }, 1000, swing);
+  scene('order', { grow: card && !S.scene && !calm() ? shape(card) : [orderWidth() + 60, 0], view: 'arena', open: '', side: false, way: [], seat: 'you', typing: null, said: '', ...more }, 1000, swing);
 }
 function newOrder(side) {
   if (!D.quote.price || D.you.stopped || onStage()) return;
@@ -230,7 +231,7 @@ function typed(label, name, value, put, { places = 2, unit = '', step = 0.5, ...
     value: active ? S.typing.text : text, inputmode: 'decimal', 'aria-label': label,
     onfocus: (e) => { set({ typing: { name, text, was: text } }); e.target.select(); }, oninput: (e) => set({ typing: { name, was: text, ...S.typing, text: e.target.value } }),
     onblur: () => { if (!S.typing || S.typing.name !== name) return; const { text: now, was } = S.typing, v = parseFloat(now.replace(/[^0-9.]/g, '')); S.typing = null; if (v > 0 && now !== was) put(v); else draw(); },
-    onkeydown: (e) => { const by = { ArrowUp: step, ArrowDown: -step }[e.key]; if (e.key === 'Enter') e.target.blur(); else if (by) { e.preventDefault(); const next = Math.max(step, value + by); put(next); set({ typing: { name, text: num(next, places), was: text } }); } }
+    onkeydown: (e) => { const by = { ArrowUp: step, ArrowDown: -step }[e.key]; if (e.key === 'Enter') e.target.blur(); else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); S.typing = null; draw(); e.target.blur(); } else if (by) { e.preventDefault(); const next = Math.max(step, value + by); put(next); set({ typing: { name, text: num(next, places), was: text } }); } }
   }));
 }
 const labelled = (title, text, color) => h('div', null, h('div.h3', null, title), h('div.m.s', color && { style: 'color:' + color }, text));
@@ -285,7 +286,7 @@ function handles() {
     if (!levels[i]) return null;
     const text = `${word_} ${num(levels[i])}`, drop_ = () => { if (S.dragging) { chart.hold(false); set({ dragging: '' }); } };
     return h('button.hd.pin.inh', {
-      key: name, pin: () => { const right = chart.price[0]; return [right - Math.min(264, right * 0.25) - 8, chart.tags(levels, 38)[i]]; }, 'aria-label': moves_ ? tr('{0}, arrow keys move it', text) : text, title: tr(moves_ ? 'Drag to move' : 'Where you came in'), style: `color:${color};cursor:${moves_ ? 'ns-resize' : 'default'}`,
+      key: name, pin: () => { const right = chart.price[0]; return [right - Math.min(264, right * 0.25) - 8, chart.tags(levels, 38)[i]]; }, 'aria-label': moves_ ? tr('{0}, arrow keys move it', text) : text, tip: tr(moves_ ? 'Drag to move' : 'Where you came in'), style: `color:${color};cursor:${moves_ ? 'ns-resize' : 'default'}`,
       onpointerdown: moves_ && ((e) => { e.currentTarget.setPointerCapture(e.pointerId); chart.hold(true); set({ dragging: name }); }), onpointermove: moves_ && ((e) => { if (S.dragging === name) change(put[name](half(chart.priceAt(e.clientY)))); }), onpointerup: drop_, onpointercancel: drop_,
       onkeydown: moves_ && ((e) => { const by = { ArrowUp: 0.5, ArrowDown: -0.5, PageUp: 5, PageDown: -5 }[e.key]; if (by) { e.preventDefault(); change(put[name](half(levels[i] + by))); } })
     }, moves_ && h('svg', { width: 10, height: 16, viewBox: '0 0 10 16', 'aria-hidden': 'true', 'stroke-width': 2.8 }, h('path', { d: 'M2.5 3h0M7.5 3h0M2.5 8h0M7.5 8h0M2.5 13h0M7.5 13h0' })), text);

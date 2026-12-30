@@ -20,6 +20,10 @@ def said(text, thought=None, tokens=7):
     return {"candidates": [{"content": {"parts": parts}}], "usageMetadata": {"totalTokenCount": tokens}}
 
 
+class Silent(str):
+    """An answer that stops in the middle and says nothing more for a second."""
+
+
 class Google:
     """Answers with what `answers` holds for a model: a list to be used up (the last one stays), or one answer.
     An answer is a body, (status, body), or a function of the question. asked: (what, model, headers, question)."""
@@ -40,9 +44,15 @@ class Google:
                 status, body = answer if isinstance(answer, tuple) else (200, answer)
                 raw = body.encode() if isinstance(body, str) else json.dumps(body).encode()
                 self.send_response(status)
-                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Content-Length", str(len(raw) + isinstance(body, Silent)))
                 self.end_headers()
-                self.wfile.write(raw)
+                try:
+                    self.wfile.write(raw)
+                    if isinstance(body, Silent):
+                        self.wfile.flush()
+                        time.sleep(1.0)
+                except ConnectionError:
+                    pass  # nobody waited for it
 
             def do_GET(self):
                 self._reply(None)
@@ -158,13 +168,14 @@ def test_a_redirect_is_not_followed_with_the_key(google, client):
 
 
 def test_stopping_ends_the_waiting(google, client):
-    google.answers[DEFAULT_GEMINI_MODEL] = (429, {"error": {"code": 429, "message": "slow down", "details": [{"retryDelay": "30s"}]}})
+    google.answers[DEFAULT_GEMINI_MODEL] = (402, {})
+    google.answers[LIGHT_GEMINI_MODEL] = (429, {"error": {"code": 429, "message": "slow down", "details": [{"retryDelay": "30s"}]}})
     done = threading.Thread(target=ask, args=(client,))
     done.start()
     time.sleep(0.2)
     client.stop()
     done.join(2.0)
-    assert not done.is_alive() and ask(client) is None and len(google.models) == 1
+    assert not done.is_alive() and ask(client) is None and len(google.models) == 2
 
 
 # --- Refusals --------------------------------------------------------------------------------
@@ -237,6 +248,27 @@ def test_a_limit_that_does_not_end_pauses_for_a_minute(google, client):
     google.answers = {model: (429, MINUTE) for model in ALLOWED_GEMINI_MODELS}
     assert ask(client) is None and len(google.models) == 2 * TRIES
     assert client.wait_left() == pytest.approx(PAUSE_SEC["busy"], abs=2) and client.trouble != "quota"
+
+
+def test_nobody_waits_for_a_busy_model_while_the_other_one_is_free(google, client):
+    google.answers[DEFAULT_GEMINI_MODEL] = (429, {"error": {"message": "Too many requests per minute", "details": [{"retryDelay": "37s"}]}})
+    began = time.monotonic()
+    assert ask(client) == {"ok": 1} and time.monotonic() - began < 2
+    assert google.models == [DEFAULT_GEMINI_MODEL, LIGHT_GEMINI_MODEL] and client.model_in_use == LIGHT_GEMINI_MODEL and client.online
+    client.use(model=LIGHT_GEMINI_MODEL)  # there is no other one now, but whoever reads does not wait for long either
+    google.answers[LIGHT_GEMINI_MODEL] = google.answers[DEFAULT_GEMINI_MODEL]
+    assert client.write("s", "q", 10, 60.0, print) is None and time.monotonic() - began < 4
+
+
+@pytest.mark.parametrize("halfway", [False, True])
+def test_a_silent_model_is_left_to_the_other_one(google, client, monkeypatch, halfway):
+    """Google was reached and says nothing, before the answer or in the middle of it. The key works, so it is not a lost connection."""
+    monkeypatch.setattr(gemini_client, "QUIET_SEC", 0.3)
+    google.answers[LIGHT_GEMINI_MODEL] = f"data: {json.dumps(said('Written.'))}\n\n"
+    google.answers[DEFAULT_GEMINI_MODEL] = Silent(f"data: {json.dumps(said('Half of'))}\n\n") if halfway else lambda _: time.sleep(1.0) or said("late")
+    client.online = True
+    assert client.write("s", "q", 10, 60.0, lambda _: None) == "Written." == client.write("s", "q", 10, 60.0, lambda _: None)
+    assert google.models == [DEFAULT_GEMINI_MODEL, LIGHT_GEMINI_MODEL, LIGHT_GEMINI_MODEL] and client.online and client.trouble == ""
 
 
 def test_a_model_this_key_may_not_use_is_replaced(google, client):

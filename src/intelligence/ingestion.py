@@ -6,16 +6,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable, Dict, List, Optional
-import html
 import json
 import logging
-import re
 import time
 import xml.etree.ElementTree as ET
 
 import requests
 
 from src import paths
+from src.intelligence.material import clean_text, read_page, readable, safe_link
 from src.intelligence.stories import Story
 
 logger = logging.getLogger(__name__)
@@ -27,6 +26,7 @@ MAX_BYTES = 2 * 1024 * 1024  # of one feed
 PER_SOURCE = 5  # stories of one feed at a time
 PER_PICK = 2  # and how many of them may be read together
 SNIPPET = 450
+WHOLE_TEXT = 1500  # letters: a feed that sends so much sends all there is
 REMEMBERED = 5000
 FORUM_SEC = 900.0  # between two looks at a forum
 
@@ -58,14 +58,7 @@ FEED_REGISTRY: List[Dict[str, Any]] = [
 
 # --- What the sources send ------------------------------------------------------------------
 
-_ATOM, _DC = "{http://www.w3.org/2005/Atom}", "{http://purl.org/dc/elements/1.1/}"
-
-
-def clean_text(raw: Any) -> str:
-    """Plain words out of the HTML of a feed."""
-    text = html.unescape(str(raw or ""))
-    text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.IGNORECASE | re.DOTALL)
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text))).strip()
+_ATOM, _DC, _CONTENT = "{http://www.w3.org/2005/Atom}", "{http://purl.org/dc/elements/1.1/}", "{http://purl.org/rss/1.0/modules/content/}"
 
 
 def parse_time(raw: Any, now: float) -> Optional[float]:
@@ -96,8 +89,18 @@ def parse_feed(xml: bytes | str, entry: Dict[str, Any], now: float) -> List[Stor
         if title:
             published = parse_time(first("pubDate", _DC + "date", _ATOM + "published", _ATOM + "updated", "published", "updated", "date"), now)
             snippet = clean_text(first("description", _ATOM + "summary", _ATOM + "content", "summary", "content"))
-            stories.append(Story(entry["name"], entry["domain"], title, now if published is None else published, snippet[:SNIPPET], entry["tier"]))
+            page = first("link") or next((link.get("href", "") for link in item.findall(_ATOM + "link") if link.get("rel", "alternate") == "alternate"), "")
+            stories.append(Story(
+                entry["name"], entry["domain"], title, now if published is None else published, snippet[:SNIPPET], entry["tier"],
+                link=safe_link(page), body=readable(first(_CONTENT + "encoded", _ATOM + "content", "content")),
+            ))
     return stories
+
+
+def _odds(market: Dict[str, Any]) -> str:
+    """The odds of one question, as "Yes 21%, No 79%"."""
+    pairs = zip(json.loads(market.get("outcomes") or "[]"), json.loads(market.get("outcomePrices") or "[]"))
+    return ", ".join(f"{name} {float(chance):.0%}" for name, chance in pairs)
 
 
 def parse_polymarket(raw: bytes | str, entry: Dict[str, Any], now: float) -> List[Story]:
@@ -107,10 +110,15 @@ def parse_polymarket(raw: bytes | str, entry: Dict[str, Any], now: float) -> Lis
         title = str(item.get("title") or "").strip()
         if not title:
             continue
-        market = (item.get("markets") or [{}])[0]
-        odds = zip(json.loads(market.get("outcomes") or "[]"), json.loads(market.get("outcomePrices") or "[]"))
-        chances = ", ".join(f"{name} {float(chance):.0%}" for name, chance in odds)
-        stories.append(Story("Polymarket", entry["domain"], title, now, f"Odds: {chances}. ${float(item.get('volume24hr') or 0):,.0f} traded in 24 hours", entry["tier"]))
+        markets = item.get("markets") or [{}]
+        # The odds of each question in it, those with the most money first, and by which rules it is decided
+        largest = sorted(markets, key=lambda m: -float(m.get("volume24hr") or 0))[:12]
+        questions = [f"{m.get('question') or title}: {_odds(m)}, ${float(m.get('volume24hr') or 0):,.0f} in 24 hours" for m in largest]
+        stories.append(Story(
+            "Polymarket", entry["domain"], title, now, f"Odds: {_odds(markets[0])}. ${float(item.get('volume24hr') or 0):,.0f} traded in 24 hours", entry["tier"],
+            link=safe_link(f"https://polymarket.com/event/{item['slug']}" if item.get("slug") else ""),
+            body="\n".join(questions) + f"\nRules: {clean_text(item.get('description'))[:1500]}",
+        ))
     return stories
 
 
@@ -119,13 +127,14 @@ def parse_stocktwits(raw: bytes | str, entry: Dict[str, Any], now: float) -> Lis
     messages = [m for m in json.loads(raw)["messages"][:20] if clean_text(m.get("body"))]
     if not messages:
         return []
-    lines = []
+    posts = []
     for m in messages:
         mood = ((m.get("entities") or {}).get("sentiment") or {}).get("basic")
-        lines.append(f"{(m.get('user') or {}).get('username', '')}{f' [{mood}]' if mood else ''}: {clean_text(m['body'])[:200]}")
+        posts.append((f"{(m.get('user') or {}).get('username', '')}{f' [{mood}]' if mood else ''}: ", clean_text(m["body"])))
     written = parse_time(messages[0].get("created_at"), now)
-    title = f"{entry['name']}: {clean_text(messages[0]['body'])[:80]}"
-    return [Story(entry["name"], entry["domain"], title, now if written is None else written, "\n".join(lines)[:1200], entry["tier"])]
+    title = f"{entry['name']}: {posts[0][1][:80]}"
+    short, long = ("\n".join(who + words[:most] for who, words in posts) for most in (200, 500))
+    return [Story(entry["name"], entry["domain"], title, now if written is None else written, short[:1200], entry["tier"], body=long)]
 
 
 PARSERS: Dict[str, Callable[[bytes, Dict[str, Any], float], List[Story]]] = {
@@ -185,6 +194,17 @@ class NewsCollector:
             used[story.source] += 1
             (first if used[story.source] <= PER_PICK else rest).append(story)
         return (first + rest)[:count]
+
+    @staticmethod
+    def material(story: Story) -> str:
+        """All there is to read about a story: what the feed sent in full, or else its page. Its snippet when neither says
+        more. Takes a while. The page of a filing is only a list of files, so it is not opened."""
+        if len(story.body) < WHOLE_TEXT and story.link and story.domain not in ("forum", "prediction", "corporate") and not paths.offline():
+            try:
+                story.body = max(story.body, read_page(story.link, USER_AGENT), key=len)
+            except (requests.RequestException, ValueError) as e:
+                logger.debug("The page of a story cannot be read: %s", type(e).__name__)
+        return max(story.body, story.snippet, key=len)
 
     def done(self, stories: List[Story]) -> None:
         """Remembers what was read. Everything else is offered again the next time."""

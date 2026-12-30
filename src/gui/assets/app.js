@@ -29,13 +29,6 @@ const houseRules = () => [['Largest position', tr('{0}% of equity', CAP)], ['Hig
 const REASONS = {
   'Stop Loss': ['Hit its stop', 'Hit your stop'], 'Take Profit': ['Hit its target', 'Hit your target'], 'Trailing Stop': ['Trailing stop was reached'], 'Circuit Breaker': ['Stopped after a 15% loss'], 'Margin Liquidation': ['Ran out of margin']
 };
-const TOPICS = [['all', 'All'], ['crypto', 'Crypto'], ['macro', 'Economy'], ['geopolitics', 'World'], ['tech', 'Tech'], ['corporate', 'Filings'], ['prediction', 'Odds'], ['forum', 'Forums']];
-const DIRECTIONS = {
-  BIDIRECTIONAL: ['Both ways', 'Balanced', 'No strong news either way. The bots may open longs and shorts at their normal size.'],
-  LONG_ONLY: ['Long only', 'Leaning up', 'Strong news supports higher prices. The bots open no new shorts until it fades.'],
-  SHORT_ONLY: ['Short only', 'Leaning down', 'Strong news weighs on prices. The bots open no new longs until it fades.'],
-  HOLD_CASH: ['Nothing new', 'Stand aside', 'Severe news. The bots open nothing new until it fades. Open positions keep their stops.']
-};
 /* What can read the news. The last one goes on while another has no free requests left. */
 const MODELS = [['gemini-helium', 'Gemini Helium', 'Default'], ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'The one before'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Fastest']];
 const modelName = (id) => (MODELS.find(([model]) => model === id) || ['', id])[1];
@@ -51,21 +44,59 @@ const GLASS = Object.fromEntries(Object.entries({
 
 const S = {
   page: '', // '', 'key', 'look', 'start', 'arena'
-  view: 'arena', open: '', side: false, seat: 'comp_agg', tab: 'trades', sort: 'equity', order: 'new', topic: 'all', search: '', story: '', find: '',
-  scene: '', grow: null, shrink: null, first: false, won: false, awake: true, lit: null, unfold: null, settings: 'ai', key: '', keySaid: null, busy: '', ticket: null, typing: null, dragging: '', hover: null, toast: null, doc: null, question: '', said: '',
-  look: { language: 'en', sky: 'auto', compete: false, averages: true, fit_orders: false, fit_ticket: true, candle_minutes: 1 }, setup: {}, share: 0, step: 'Connecting to live prices'
+  view: 'arena', open: '', side: false, story: '', way: [], // where the user is, and through which places they came
+  seat: 'comp_agg', tab: 'trades', sort: 'equity', order: 'new', topic: 'all', search: '', posts: '', reasons: 'stories', gemini: false, find: '', settings: 'ai', doc: null,
+  scene: '', grow: null, shrink: null, first: false, won: false, awake: true, lit: null, unfold: null, ticket: null, typing: null, dragging: '', hover: null, toast: null, said: '',
+  key: '', keySaid: null, changing: false, bare: false, busy: '', backward: false,
+  look: { language: 'en', sky: 'auto', compete: false, seated: false, averages: true, fit_orders: false, fit_ticket: true, candle_minutes: 1, recent: [] }, setup: {}, share: 0, step: 'Connecting to live prices'
 };
 let D = null;
 const set = (change) => { Object.assign(S, change); draw(); };
-const look = (change) => { Object.assign(S.look, change); draw(); clearTimeout(look.timer); look.timer = setTimeout(() => call('save_look', S.look), 300); };
-const open = (name, more) => scene('', { open: name, typing: null, ...more });
-const close = () => set({ open: '', typing: null });
+const look = (change) => { Object.assign(S.look, change); if (S.look.compete) S.look.seated = true; draw(); clearTimeout(look.timer); look.timer = setTimeout(() => call('save_look', S.look), 300); };
 
 async function call(name, ...args) {
   try { return await window.pywebview.api[name](...args); }
   catch (error) { console.warn(name, error); return null; }
 }
 const SILENT = { ok: false, error: 'TradeBot0 did not answer. Try again' };
+
+/* --- Where the user is ------------------------------------------------------------ */
+
+/* Whatever opens over the page, or leads from within it to another one, remembers where it was opened: S.way holds those
+ * places, the last one at the end. Whatever is closed leads back there with everything as it was, by its button, by a click
+ * beside it, with Esc or with the button for back of a mouse. Only the rail starts afresh. */
+const here = () => ({ view: S.view, side: S.side, story: S.story, open: S.open });
+const same = (a, b) => a.view === b.view && a.side === b.side && a.open === b.open;
+/* Goes on to a place. If the way there leads through it already, what came after it closes. */
+function onward(to, more) {
+  if (!DIALOGS[S.open] && S.scene !== 'order') opener = document.activeElement;
+  const next = { ...here(), ...to }, over = next.open || next.side, known = over ? S.way.findIndex((place) => same(place, next)) : -1;
+  set({ ...next, typing: null, ...more, way: known >= 0 ? S.way.slice(0, known) : over && same(S, next) ? S.way : [...S.way, here()] });
+}
+let left = 0; // when something was closed last
+function stepBack(more) {
+  const seen = (place) => [place.view, isNarrow() && place.side, place.open, place.view === 'news' && place.story].join(), now = seen(S);
+  let way = S.way, to = null;
+  while (way.length && (!to || seen(to) === now)) { to = way.at(-1); way = way.slice(0, -1); } // a panel that a larger window shows anyway is no place
+  left = performance.now();
+  set({ ...(to || { view: S.open || S.side ? S.view : 'arena', side: false, open: '' }), way, typing: null, unfold: null, ...((to || {}).open !== 'settings' && { doc: null, key: '', keySaid: null, changing: false, bare: false }), ...more });
+}
+/* Everything closes that lies over the page */
+function clear() { while (S.open) stepBack(); }
+/* A window over the page. What stands in the way of it gives way: the order or the chart alone only for what lies beside the chart. */
+const open = (name, more) => { if (staged() || S.scene && (name === 'seat' || !DIALOGS[name])) scene(''); onward({ open: name }, more); };
+/* One step back, from wherever the user is */
+function goBack() {
+  if (S.page === 'look') turn('key');
+  if (S.page !== 'arena') return;
+  if (S.open === 'settings' && (S.doc || S.changing)) set({ doc: null, changing: false, key: '', keySaid: null });
+  else if (S.open === 'find' && S.find) set({ find: '' });
+  else if (S.open) dismiss();
+  else if (S.scene === 'alone') alone(false);
+  else if (S.scene) back();
+  else if (S.way.length) stepBack();
+  else if (innerHeight >= screen.height) call('toggle_fullscreen');
+}
 
 /* --- Numbers and words ------------------------------------------------------------ */
 
@@ -88,7 +119,6 @@ function ago(ts) {
 }
 /* In steps too small to see, so that a bead rests while its number hardly moves */
 const share = (v) => Math.max(0, Math.min(100, Math.round(v * 2) / 2)); // of a track, in percent
-const leaning = (v) => tr(v > 0.1 ? 'Bullish {0}' : v < -0.1 ? 'Bearish {0}' : 'Neutral {0}', sign(v) + num(Math.abs(v)));
 
 /* --- Six seats --------------------------------------------------------------------- */
 
@@ -130,21 +160,23 @@ const chartOf = (row, color, props, fill, width) => { const { line, area } = equ
  * shows the levels of that seat. */
 const cardOf = (id) => document.querySelector(`.seat[data-id="${id}"]`);
 function unfold(id) { const card = cardOf(id); open('seat', { seat: id, lit: { id }, unfold: card && !calm() ? { box: card.getBoundingClientRect() } : null }); }
+/* What a seat holds, in words */
+const much = (v) => h('span', null, coins(v), h('span.eth', null, ' ETH'));
+const holds = ({ order, side, qty, stopped }) => order ? tr(order.side > 0 ? 'Limit long {0}' : 'Limit short {0}', much(order.qty)) : side ? tr(side > 0 ? 'Long {0}' : 'Short {0}', much(qty)) : tr(stopped ? 'Stopped after a 15% loss' : 'No position');
+/* The tick on the card of the user decides whether they are ranked among the bots, and nothing else */
+function rank(compete) { look({ compete }); say('you', tr(compete ? 'You are in the ranking' : 'You left the ranking'), tr('Your position and your money stay as they are')); }
 
 function seatCard(row, i = 5) {
-  const { color } = SEATS[row.id], name = nameOf(row.id), you = row.id === 'you', { side } = row, order = you && row.order, cover = you && locked();
-  const near = row.stop_loss, far = row.take_profit, much = (v) => h('span', null, coins(v), h('span.eth', null, ' ETH'));
-  const holds = order ? tr(order.side > 0 ? 'Limit long {0}' : 'Limit short {0}', much(order.qty)) : side ? tr(side > 0 ? 'Long {0}' : 'Short {0}', much(row.qty)) : tr(row.stopped ? 'Stopped after a 15% loss' : 'No position');
+  const { color } = SEATS[row.id], name = nameOf(row.id), you = row.id === 'you', { side } = row, order = you && row.order, cover = you && locked(), near = row.stop_loss, far = row.take_profit, place = placeOf(row.id) || tr('No rank');
   return pane('article.seat', you ? GLASS.you : GLASS.seat, { key: row.id, away: S.scene && !(you && S.shrink) && DOWN[i], from: you ? S.shrink : null, class: `g seat${you ? ' you' : ''}${you && ordering() && S.grow.box ? ' aside' : ''}`, 'data-id': row.id, 'aria-label': you ? tr('Your seat') : name },
     !you && chartOf(row, color, { class: 'a curve', 'aria-hidden': 'true' }, '.2', 2),
     !cover && h('button.a.pick', { key: 'pick', 'aria-label': you ? tr('Your details') : tr('{0} details', name), 'aria-haspopup': 'dialog', onclick: () => unfold(row.id), flash: S.lit && S.lit.id === row.id ? S.lit : null, style: `--c:${color}` }),
     h('div.v.body', { key: 'body', class: 'v body' + (cover ? ' veiled' : ''), 'aria-hidden': cover ? 'true' : null, inert: cover },
-      h('div.r.top', null, bead(row.id, 30), h('h3.h3.cut', null, titleOf(row.id)), h('span.m.nth', null, placeOf(row.id)),
-        you && !cover && (S.look.compete ? h('button.ck.inh', { key: 'leave', role: 'checkbox', 'aria-checked': 'true', onclick: () => look({ compete: false }), title: tr('Leave the ranking'), 'aria-label': tr('Compete') }, icon('check', 18), h('span', null, tr('Compete')))
-          : h('button.b.p.join.inh', { key: 'join', onclick: join, title: tr('Compete with the five bots') }, tr('Join'))),
+      h('div.r.top', null, bead(row.id, 30), h('h3.h3.cut', null, titleOf(row.id)),
+        you ? h('button.ck.nth', { key: 'rank', role: 'checkbox', 'aria-checked': String(S.look.compete), 'aria-label': tr('In the ranking'), tip: tr(S.look.compete ? 'Leave the ranking' : 'Enter the ranking'), onclick: () => rank(!S.look.compete) }, icon('check', 18), h('span', { swap: place }, place)) : h('span.m.nth', null, place),
         h('span.b.c.more', { 'aria-hidden': 'true' }, icon('open', 18))),
       h('div.rb.money', null, digits('$' + num(row.equity), { class: 'od equity' }), h('span.h3', { style: 'color:' + tone(row.roi_pct) }, digits(percent(row.roi_pct)))),
-      h('div.rb.held', null, h('span.cut', null, holds), side !== 0 && h('span.w', { style: 'color:' + tone(row.unrealized_pnl) }, digits(dollars(row.unrealized_pnl)))),
+      h('div.rb.held', null, h('span.cut', null, holds(row)), side !== 0 && h('span.w', { style: 'color:' + tone(row.unrealized_pnl) }, digits(dollars(row.unrealized_pnl)))),
       side !== 0 && h('div.levels.in', { key: 'levels' },
         near && far && h('div.lane', null, h('i.bb', { slide: share((D.quote.price - near) / (far - near) * 100) })),
         h('div.rb.s', null, h('span', null, near ? tr('Stop {0}', num(near, 0)) : tr('No stop')), h('span', null, far ? tr('Target {0}', num(far, 0)) : tr(you ? 'No target' : 'No target, trails')))),
@@ -181,7 +213,7 @@ function controls() {
     pane('div.r.controls', GLASS.controls, null,
       choice(tr('Candle length'), S.look.candle_minutes, [1, 5, 15].map((n) => [n, tr('{0} min#candle', n)]), (candle_minutes) => { S.hover = null; look({ candle_minutes }); }),
       choice(tr('Price scale'), S.look[fits], [[false, tr('Focus')], [true, tr(order ? 'This order' : 'All orders'), { swap: order }]], (on) => look({ [fits]: on })),
-      h('button.b.r.w.averages', { 'aria-pressed': String(S.look.averages), 'aria-label': tr('Averages'), title: tr('Average price of the last 9 and 21 candles'), onclick: () => look({ averages: !S.look.averages }) }, h('span', null, tr('Averages')), h('i', { style: 'background:#FFE9A8' }), '9', h('i', { style: 'background:#A9D4FF' }), '21')),
+      h('button.b.r.w.averages', { 'aria-pressed': String(S.look.averages), 'aria-label': tr('Averages'), tip: tr('Average price of the last 9 and 21 candles'), onclick: () => look({ averages: !S.look.averages }) }, h('span', null, tr('Averages')), h('i', { style: 'background:#FFE9A8' }), '9', h('i', { style: 'background:#A9D4FF' }), '21')),
     bar && (!S.scene || order && innerWidth > 1800) && h('dl.r.ohlc.inh', { key: 'ohlc' }, h('div.w', null, chart.clock(bar.t)), [['Open#candle', bar.o], ['High', bar.h], ['Low', bar.l], ['Close#candle', bar.c]].map(([name, v]) => h('div.r', { key: name }, h('dt', null, tr(name)), h('dd.w', null, num(v))))));
 }
 
@@ -196,11 +228,11 @@ function market() {
     ['Swing size', x.swing / (D.quote.price || 1) / 0.004 * 100, '$' + num(x.swing), [], 'How far a one minute candle usually moves'],
     ['Leverage used', x.leverage_used / 3 * 100, num(x.leverage_used) + 'x', [100 / 3, 200 / 3], 'All bots together']
   ];
-  return panel('section.v.panel.market', { 'aria-label': tr('Market read'), away: S.scene && RIGHT[0] },
-    h('div.rb', null, h('h2.h2', null, tr('Market read')), h('button.b.r.w.all', { onclick: () => set({ view: 'news', open: '', side: false }) }, tr('All news'), icon('right', 16))),
+  return panel('section.panel.market', { 'aria-label': tr('Market read'), grows: true, away: S.scene && RIGHT[0] }, h('div.v.fit', null,
+    h('div.rb', null, h('h2.h2', null, tr('Market read')), h('button.b.r.w.all', { onclick: () => onward({ view: 'news', side: false }) }, tr('All news'), icon('right', 16))),
     story && h('button.v.lead', { swap: story.headline, onclick: () => showStory(story.id) }, h('span.title', null, story.headline), h('span.m.s', null, tr('{0}, {1}. {2}', topicOf(story), ago(story.ts), leaning(story.sentiment)))),
     h('div.three', null, stat(tr('Direction'), tr(DIRECTIONS[m.bias][0])), stat(tr('Risk size'), num(m.risk_multiplier) + 'x'), stat(tr('Entries blocked'), tr('{0} today', m.blocked_today))),
-    h('div.v.meters', null, meters.map(([name, v, text, marks, title]) => h('div.meter', { key: name, title: tr(title) }, h('span.s', null, tr(name)), h('span.tb', { role: 'img', 'aria-label': `${tr(name)} ${text}` }, marks.map((m_) => h('i.tk', { key: m_, style: `--at:${m_ / 100}` })), h('i.bb', { slide: share(v) })), h('span.w.e', null, text)))));
+    h('div.v.meters', null, meters.map(([name, v, text, marks, title]) => h('div.meter', { key: name, tip: tr(title) }, h('span.s', null, tr(name)), h('span.tb', { role: 'img', 'aria-label': `${tr(name)} ${text}` }, marks.map((m_) => h('i.tk', { key: m_, style: `--at:${m_ / 100}` })), h('i.bb', { slide: share(v) })), h('span.w.e', null, text))))));
 }
 
 function fillWords(f) {
@@ -211,7 +243,7 @@ function fillWords(f) {
 
 const COLUMNS = [['equity', 'Equity', (r) => r.equity], ['roi', 'Return#gain', (r) => r.roi_pct], ['open', 'Open#result', (r) => r.unrealized_pnl], ['drop', 'Drop', (r) => -r.max_dd_pct], ['won', 'Won', (r) => r.closed_trades ? r.win_rate_pct : -1], ['sharpe', 'Sharpe', (r) => r.sharpe], ['fitness', 'Fitness', (r) => r.fitness]];
 const TABS = {
-  trades: () => h('div.sc.inh.fill', { key: 'trades', tabindex: 0, 'aria-label': tr('Trades'), style: 'padding:0 8px' },
+  trades: () => h('div.sc.inh.fill', { key: 'trades', tabindex: 0, keep: 'trades', 'aria-label': tr('Trades'), style: 'padding:0 8px' },
     D.fills.length ? h('table.t', null, h('tbody', { flip: true }, D.fills.map((f) => {
       const w = fillWords(f);
       return h('tr', { key: f.seq }, h('td', { style: 'width:34px' }, bead(f.seat, 24)), h('td', null, h('div.w', null, w.act), h('div.m.s', null, w.why)), h('td.e', { style: 'width:112px' }, h('div.w', { style: 'color:' + w.color }, w.result), h('div.m.s', null, tr('{0}, {1}', num(f.price), f.time.slice(0, 5)))));
@@ -221,7 +253,7 @@ const TABS = {
     return h('div.inh.standings', { key: 'standings', style: `--rows:${seats.length}` }, h('table.t', null,
       h('thead', null, h('tr', null, h('th', { scope: 'col', 'aria-label': tr('Seat') }), COLUMNS.map(([key, name]) => h('th.e', { key, scope: 'col', class: 'e ' + key, 'aria-sort': S.sort === key ? 'descending' : null }, h('button.m', { 'aria-pressed': String(S.sort === key), onclick: () => set({ sort: key }) }, tr(name)))))),
       h('tbody', { flip: true }, seats.sort((a, b) => by(b) - by(a)).map((r) => h('tr', { key: r.id },
-        h('td', null, h('button.bd', { 'aria-label': nameOf(r.id), title: nameOf(r.id), onclick: () => unfold(r.id), style: `--c:${SEATS[r.id].color}` }, signOf(r.id))),
+        h('td', null, h('button.bd', { 'aria-label': nameOf(r.id), tip: nameOf(r.id), onclick: () => unfold(r.id), style: `--c:${SEATS[r.id].color}` }, signOf(r.id))),
         h('td.e.w', null, digits('$' + num(r.equity, 0))), h('td.e.w', { style: 'color:' + tone(r.roi_pct) }, digits(percent(r.roi_pct))), h('td.e', null, r.side ? dollars(r.unrealized_pnl) : none),
         h('td.e', null, num(r.max_dd_pct, 1) + '%'), h('td.e', null, r.closed_trades ? num(r.win_rate_pct, 0) + '%' : none), h('td.e.sharpe', null, r.closed_trades ? num(r.sharpe) : none), h('td.e.fitness', null, num(r.fitness, 1)))))));
   },
@@ -235,7 +267,7 @@ const TABS = {
   }
 };
 const log = () => panel('section.v.panel.log', { 'aria-label': tr('Trades and standings'), away: S.scene && RIGHT[1] },
-  h('div.r', { style: 'gap:8px' }, choice(tr('Panel content'), S.tab, [['trades', tr('Trades')], ['standings', tr('Standings')], ['activity', tr('Activity')]], (tab) => set({ tab }), { style: 'flex:1' }), h('button.b.f.c.round', { 'aria-label': tr('Export trades as CSV'), title: tr('Export trades as CSV'), onclick: exportTrades }, icon('save', 20))), TABS[S.tab]());
+  h('div.r', { style: 'gap:8px' }, choice(tr('Panel content'), S.tab, [['trades', tr('Trades')], ['standings', tr('Standings')], ['activity', tr('Activity')]], (tab) => set({ tab }), { style: 'flex:1' }), h('button.b.f.c.round', { 'aria-label': tr('Export trades as CSV'), tip: tr('Export trades as CSV'), onclick: exportTrades }, icon('save', 20))), TABS[S.tab]());
 
 async function exportTrades() {
   const answer = await call('export_trade_journal', tr('CSV files'));
@@ -265,122 +297,25 @@ function arena() {
   const marked = chart.ready && S.scene !== 'alone' && !joining();
   return h('main.view.arena.in', { key: 'arena', leave: true, id: 'arena' }, head(), h('div.chart', { ref: (el) => { chartEl = el; } }), controls(), !isNarrow() && h('aside.side', { inert: !!S.scene }, market(), log()),
     h('div.a.cross', { 'aria-hidden': 'true', style: `transform:translateX(${S.hover ? S.hover.x : room.right}px);top:${room.top - 32}px;height:${room.bottom - room.top + 62}px;opacity:${S.hover ? 1 : 0}` }),
-    marked && trades().map((r) => { const text = tr('{0} entered at {1}', nameOf(r.id), num(r.price)); return h('button.bd.mark.pin.inh', { key: 'mark-' + r.id, leave: true, pin: () => aloft(r.id) || chart.trade(r), 'aria-label': text, title: text, onclick: () => set({ seat: r.id, lit: { id: r.id } }), style: `--z:30px;--c:${SEATS[r.id].color};box-shadow:0 0 0 ${S.seat === r.id ? '3px rgba(255,255,255,.95)' : '1.5px rgba(255,255,255,.6)'}` }, signOf(r.id)); }),
+    marked && trades().map((r) => { const text = tr('{0} entered at {1}', nameOf(r.id), num(r.price)); return h('button.bd.mark.pin.inh', { key: 'mark-' + r.id, leave: true, pin: () => aloft(r.id) || chart.trade(r), 'aria-label': text, tip: text, onclick: () => set({ seat: r.id, lit: { id: r.id } }), style: `--z:30px;--c:${SEATS[r.id].color};box-shadow:0 0 0 ${S.seat === r.id ? '3px rgba(255,255,255,.95)' : '1.5px rgba(255,255,255,.6)'}` }, signOf(r.id)); }),
     handles(),
     marked && pane('div.a.c.pin.nowat', GLASS.now, { key: 'now', leave: true, pin: () => [chart.price[0] + 22, chart.price[1] - 20] }, digits(num(D.quote.price))),
     h('section.seats', { 'aria-label': tr('Seats'), flip: !S.scene, inert: !!S.scene }, ranked().filter((r) => r.id !== 'you').map(seatCard), D.you && seatCard(D.you)));
 }
 
-/* --- News ----------------------------------------------------------------------------------- */
-
-const topicOf = (story) => tr((TOPICS.find(([key]) => key === story.domain) || [0, 'News'])[1]);
-const articles = new Map(); // story id -> { state, text, bar, reason, share, ahead }
-let quietUntil = 0;
-
-function showStory(id) { set({ view: 'news', open: '', side: false, story: id }); readArticle(id); }
-
-/* Full articles are written by Gemini on request, and shown as far as they are written. ahead: loaded in the background,
- * so a failure stays silent. */
-const ASK_MS = 500;
-async function readArticle(id, ahead = false) {
-  const known = articles.get(id);
-  if (known && (known.state !== 'failed' || ahead)) { if (!ahead) known.ahead = false; return; }
-  const article = { state: 'loading', share: 8, text: '', bar: false, ahead }, bar = (on) => { article.bar = on; draw(); };
-  articles.set(id, article); draw();
-  const slow = setTimeout(bar, 250, true), watch = setInterval(async () => { const p = await call('get_event_article_progress', id); if (p && p.ok && article.state === 'loading') { article.share = Math.max(article.share, p.progress); article.text = p.text; draw(); } }, ASK_MS);
-  const answer = await call('get_event_article', id);
-  clearTimeout(slow); clearInterval(watch);
-  if (answer && answer.ok) { Object.assign(article, { state: 'ready', text: answer.article, share: 100 }); setTimeout(bar, calm() ? 0 : MOVE_MS, false); } // the bar comes to its end first
-  else { Object.assign(article, { state: 'failed', text: '', bar: false, reason: (answer && answer.reason) || SILENT.error }); if (answer && answer.retry_after_sec) quietUntil = Date.now() + answer.retry_after_sec * 1000; }
-  draw();
-}
-function readAhead() {
-  if (S.view !== 'news' || document.hidden || !D.preload_intel_articles || !D.ai.online || Date.now() < quietUntil || [...articles.values()].some((a) => a.state === 'loading')) return;
-  const next = D.events.find((e) => !articles.has(e.id));
-  if (next) readArticle(next.id, true);
-}
-
-const paragraphs = (text) => String(text).split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean).map((p, i) => h('p', { key: i }, p));
-/* The text of an article opens from its first line to where it is written by now, as if light came down over the page. What
- * stands below comes along. so_far: how much is written, -1 for all of it. Until then the last line stays hidden: it still grows. */
-const EDGE = 84; // height of the soft edge
-SPECIAL.unroll = (el, so_far) => queueMicrotask(() => { // once what stands below is there too
-  if (!el.isConnected) return;
-  const writing = so_far >= 0, from = el.open || 0, high = Math.max(1, el.offsetHeight), below = el.closest('.sc').getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-  const to = writing ? Math.max(from, high - parseFloat(getComputedStyle(el).lineHeight)) : Math.min(high, Math.max(from, below)) + EDGE;
-  if (el.halt) el.halt();
-  if (el.push) el.push.end();
-  const next = el.nextElementSibling, push = el.push = next && track(next, `translateY(${-high}px)`, 'none');
-  const show = (part) => {
-    el.open = from + (to - from) * part; el.style.setProperty('--open', el.open + 'px');
-    if (push) push(Math.min(1, el.open / high));
-    if (part === 1 && !writing) { el.classList.remove('opening'); if (push) push.end(); el.push = null; }
-  };
-  el.classList.add('opening'); show(0);
-  el.halt = tween(show, writing ? ASK_MS + 60 : Math.min(1200, 500 + to - from), 0, writing ? even : curve);
-});
-
-function gauge(name, text, color, left, from, to, middle) {
-  return h('div', null, h('div.rb', null, h('span', null, name), h('span.w', { style: 'color:' + color }, text)), h('div.tb', { style: 'margin-top:10px' }, middle && h('i.tk', { style: '--at:.5' }), h('i.bb', { slide: share(left) })), h('div.rb.m.s', { style: 'margin-top:6px' }, h('span', null, from), h('span', null, to)));
-}
-
-function reader(story) {
-  if (!story) return pane('article.v.reader', GLASS.reader, null, h('div.c.fill.m', { style: 'font-size:17px' }, tr('The first stories arrive about a minute after the start.')));
-  const { state, text, bar, share: done, ahead, reason } = articles.get(story.id) || {}, lean = story.sentiment;
-  return pane('article.v.reader', GLASS.reader, null, h('div.v.fill', { swap: story.id },
-    h('div.m.from', null, tr('{0}, {1}, {2}', topicOf(story), heard(story.source), ago(story.ts))),
-    h('h2', { key: 'title ' + story.id, swap: story.headline }, story.headline),
-    h('div.well.gauges', null, gauge(tr('Lean'), leaning(lean), tone(Math.abs(lean) > 0.1 ? lean : 0), 50 + lean * 50, tr('Bearish'), tr('Bullish'), true), gauge(tr('Urgency'), tr('{0} of 10', story.urgency), 'inherit', story.urgency * 10, tr('Can wait'), tr('Act now'))),
-    h('div.sc.fill.text', { tabindex: 0, key: story.id }, h('div.column', null, h('p.brief', { key: 'brief', swap: story.summary }, story.summary),
-      text && h('div.flow', { key: 'flow', leave: true, unroll: state === 'loading' ? text.length : -1 }, paragraphs(text)),
-      h('div.after', { key: 'after', flip: true },
-        bar && h('div.m.writing.inh', { key: 'writing', leave: true, role: 'status' }, h('div', null, tr('Gemini is writing the full article, {0}', digits(done + '%'))), h('div.tb.bar', null, h('i', { slide: done }))),
-        state === 'failed' && !ahead && (reason === 'AI offline'
-          ? h('div.r.hint.inh', { key: 'offline' }, h('span.m', null, tr('Gemini can write the full article once a key is added.')), h('button.b.f.w.small', { onclick: () => open('settings', { settings: 'ai' }) }, tr('Open settings')))
-          : h('div.r.hint.inh', { key: 'failed' }, h('span.m', null, tr('The full article is not available: {0}', heard(reason))), h('button.b.f.w.small', { onclick: () => readArticle(story.id) }, tr('Try again')))),
-        story.actions.length > 0 && h('div', { key: 'acts' }, h('h3.h1', null, tr('What the bots did since')), h('div.v', { style: 'gap:12px' }, story.actions.map((a) => h('div.r.act', { key: a.seat }, bead(a.seat), h('span.w', null, nameOf(a.seat)), h('span.m', null, tr('{0}, {1}', heard(a.action), a.time)))))))))));
-}
-
-function direction() {
-  const m = D.direction, [short, title, text] = DIRECTIONS[m.bias];
-  return panel('section.v.panel.direction', { 'aria-label': tr('Market direction') }, h('h2.h2', null, tr('Market direction')), h('div', { swap: title }, h('div.title', null, tr(title)), h('p.m', null, tr(text))),
-    h('div.pairs', null, stat(tr('Direction'), tr(short)), stat(tr('Risk size'), num(m.risk_multiplier) + 'x'), stat(tr('Confidence'), num(m.confidence * 100, 0) + '%'), stat(tr('Entries blocked'), tr('{0} today', m.blocked_today))));
-}
-function gemini() {
-  const a = D.ai, wait = Math.ceil(a.retry_sec / 60), key = S.setup.gemini_key_configured;
-  const trouble = !key ? '' : wait > 0 ? tr('Quota reached. Next try in about {0} min', wait) : a.trouble === 'quota' ? tr('The quota of your key is used up') : a.trouble === 'connection' ? tr('Google cannot be reached') : '';
-  return panel('section.v.panel.gemini', { 'aria-label': 'Gemini' }, h('div.rb', null, h('h2.h2', null, 'Gemini'), h('span.r', { style: 'gap:8px' }, h('i.dot', { style: `background-color:${trouble ? 'var(--down)' : a.online ? 'var(--up)' : 'rgba(255,255,255,.5)'}` }), tr(a.online ? 'Connected' : key ? 'Not connected' : 'No key'))),
-    trouble && h('p', { role: 'status', style: 'color:#FFC2AB' }, trouble),
-    !trouble && a.online && a.model_in_use !== a.model && h('p.m.inh', { key: 'light', role: 'status' }, tr('{0} takes no more requests for now, so {1} reads the news', modelName(a.model), modelName(a.model_in_use))),
-    key ? h('div.v.plain', null, [['Model', modelName(a.model_in_use)], ['Requests since the start', a.failed ? tr('{0}, {1} failed', num(a.requests, 0), num(a.failed, 0)) : tr('{0}, none failed', num(a.requests, 0))], ['Tokens used', num(a.tokens, 0)]].map(([name, v]) => h('div.rb', { key: name }, h('span.m', null, tr(name)), h('span.w', null, v))))
-      : h('p.m', null, tr('Headlines are sorted by simple rules on this PC. With a free Gemini key they are read in full.')),
-    key ? h('button.b.p.h3.wide', { disabled: a.reading, onclick: async () => accept(await call('refresh_intel_digest')) }, tr(a.reading ? 'Reading the news' : 'Read the news again')) : h('button.b.p.h3.wide', { onclick: () => open('settings', { settings: 'ai' }) }, tr('Add a key')));
-}
-
-function news() {
-  const words = S.search.trim().toLowerCase(), all = D.events, q = D.quote;
-  const list = all.filter((e) => (S.topic === 'all' || e.domain === S.topic) && e.headline.toLowerCase().includes(words));
-  if (S.order === 'big') list.sort((a, b) => b.urgency - a.urgency);
-  const story = all.find((e) => e.id === S.story) || list[0] || all[0];
-  return h('main.view.news.in', { key: 'news', leave: true },
-    h('header.rb.newshead', null, h('h1', null, tr('News')), h('div.r.h3', null, 'ETH/USD', h('span.spot', null, digits(num(q.price))), h('span', { style: `color:${q.change_24h_pct >= 0 ? 'var(--up)' : '#FFC2AB'}` }, digits(percent(q.change_24h_pct))))),
-    pane('section.v.panel.stories', GLASS.panel, { 'aria-label': tr('Stories') },
-      h('div.r', { style: 'gap:8px' }, h('label.search', null, icon('find', 18), h('input.in1', { value: S.search, placeholder: tr('Search stories'), 'aria-label': tr('Search stories'), oninput: (e) => set({ search: e.target.value }) })), choice(tr('Sort by'), S.order, [['new', tr('Newest')], ['big', tr('Impact')]], (order) => set({ order }), { style: 'width:176px' })),
-      h('div.r.topics', { role: 'group', 'aria-label': tr('Topic') }, TOPICS.filter(([key]) => key === 'all' || key === S.topic || all.some((e) => e.domain === key)).map(([key, name]) => h('button.b.w', { key, 'aria-pressed': String(S.topic === key), onclick: () => set({ topic: key }) }, tr(name)))),
-      h('div.sc.v.fill.list', { flip: true }, list.map((e) => h('button.b.v.story', { key: e.id, 'aria-pressed': String(story === e), onclick: () => showStory(e.id) }, h('span.rb.m.s', null, h('span', null, tr('{0}, {1}', topicOf(e), ago(e.ts))), h('span.w', { style: 'color:' + tone(Math.abs(e.sentiment) > 0.1 ? e.sentiment : 0) }, leaning(e.sentiment))), h('span.title', { swap: e.headline }, e.headline))),
-        !list.length && h('p.empty', { key: 'none' }, tr(all.length ? 'No story matches. Clear the search or choose All.' : 'The first stories arrive about a minute after the start.')))),
-    reader(story), !isNarrow() && h('aside.side', null, direction(), gemini()));
-}
-
 /* --- Always there: rail, tools, evolution -------------------------------------------------------- */
 
-const visit = (view) => open('', { view, side: false });
+/* Another page, chosen in the rail or by name. The way starts afresh: from the news it leads to the arena. */
+function visit(view) { if (S.scene) scene(''); if (!S.story) lastRead = null; set({ view, side: false, open: '', typing: null, way: view === 'news' ? [{ ...here(), view: 'arena', side: false, open: '' }] : [] }); }
 /* The chart alone: every part leaves over the nearest side of the window, and comes back from there. Only the
  * eye stays, and it fades with the pointer while nobody moves. */
 const LEFT = [-150, 0], HEAD = [-1100, 0, 0, 1000], RIGHT = [[560, 0], [560, 0, 50]], DOWN = [0, 1, 2, 3, 4, 5].map((i) => [0, 430, i * 28]), BELOW = [0, 430], UP = [0, -170];
 const REST_MS = 2500;
-let resting = 0;
-function alone(on = S.scene !== 'alone') { scene(on ? 'alone' : '', { view: 'arena', open: '', side: false, awake: true }); stir(); }
+let resting = 0, before = null;
+function alone(on = S.scene !== 'alone') {
+  if (on) { clear(); before = here(); }
+  scene(on ? 'alone' : '', on ? { view: 'arena', side: false, awake: true } : before); stir(); // back to the page it was before
+}
 function stir() {
   clearTimeout(resting);
   if (S.scene !== 'alone') return;
@@ -389,24 +324,24 @@ function stir() {
 }
 const togglePause = async () => accept(await call('toggle_pause'));
 const railButton = (name, text, onclick, current) => h('button.b.v.nav', { key: name, onclick, 'aria-current': current ? 'page' : null }, icon(name), text);
-const tool = (name, label, onclick, pressed, style) => h('button.b.c', { key: name, 'aria-label': label, title: label, onclick, 'aria-pressed': pressed === undefined ? null : String(pressed), style }, icon(name, 22, name === 'play' ? { style: 'fill:currentColor' } : null));
+const tool = (name, label, key, onclick, pressed, style) => h('button.b.c', { key: name, 'aria-label': label, tip: [label, key], onclick, 'aria-pressed': pressed === undefined ? null : String(pressed), style }, icon(name, 22, name === 'play' ? { style: 'fill:currentColor' } : null));
 
 function frame() {
   const e = D.evolution, passed = e.enabled ? Math.round((1 - e.next_sec / e.interval_sec) * 240) / 240 : 0;
   return [
-    pane('nav.a.v.rail', GLASS.rail, { key: 'rail', 'aria-label': tr('Main'), away: S.scene && LEFT, inert: !!S.scene }, railButton('arena', tr('Arena'), () => visit('arena'), S.view === 'arena'), railButton('news', tr('News'), () => visit('news'), S.view === 'news'), railButton('find', tr('Find'), () => open('find', { find: '' })), isNarrow() && railButton('panel', tr(S.view === 'news' ? 'Direction' : 'Market'), () => set({ side: !S.side, open: '' }), S.side)),
-    pane('div.a.v.tools', GLASS.rail, { key: 'tools', role: 'group', 'aria-label': tr('App controls'), away: S.scene && LEFT, inert: !!S.scene }, tool(D.paused ? 'play' : 'pause', tr(D.paused ? 'Resume quotes' : 'Pause quotes'), togglePause, D.paused), tool('eye', tr('Show only the chart'), () => alone()), tool('full', tr('Full screen'), () => call('toggle_fullscreen')), tool('settings', tr('Settings'), () => open('settings')), tool('power', tr('Save and exit'), () => ask('exit'), undefined, 'color:#FFB79C')),
-    S.scene === 'alone' && pane('button.a.eye', GLASS.eye, { key: 'eye', leave: true, class: 'g a eye' + (S.awake ? '' : ' aside'), 'aria-label': tr('Show everything'), title: tr('Show everything'), onclick: () => alone(false) }, icon('eye')),
-    pane('button.a.r.evo', GLASS.pill, { key: 'evo', away: S.scene && RIGHT[0], inert: !!S.scene, 'aria-expanded': String(S.open === 'evolution'), onclick: () => S.open === 'evolution' ? close() : open('evolution') },
+    pane('nav.a.v.rail', GLASS.rail, { key: 'rail', 'aria-label': tr('Main'), away: S.scene && LEFT, inert: !!S.scene }, railButton('arena', tr('Arena'), () => visit('arena'), S.view === 'arena'), railButton('news', tr('News'), () => visit('news'), S.view === 'news'), railButton('find', tr('Find'), () => open('find', { find: '' })), isNarrow() && railButton('panel', tr(S.view === 'news' ? 'Direction' : 'Market'), () => S.side ? stepBack() : onward({ side: true, open: '' }), S.side)),
+    pane('div.a.v.tools', GLASS.rail, { key: 'tools', role: 'group', 'aria-label': tr('App controls'), away: S.scene && LEFT, inert: !!S.scene }, tool(D.paused ? 'play' : 'pause', tr(D.paused ? 'Resume quotes' : 'Pause quotes'), tr('Space'), togglePause, D.paused), tool('eye', tr('Show only the chart'), 'H', () => alone()), tool('full', tr('Full screen'), 'F11', () => call('toggle_fullscreen')), tool('settings', tr('Settings'), 'S', () => open('settings')), tool('power', tr('Save and exit'), 'Alt F4', () => open('exit'), undefined, 'color:#FFB79C')),
+    S.scene === 'alone' && pane('button.a.eye', GLASS.eye, { key: 'eye', leave: true, class: 'g a eye' + (S.awake ? '' : ' aside'), 'aria-label': tr('Show everything'), tip: [tr('Show everything'), 'Esc'], onclick: () => alone(false) }, icon('eye')),
+    pane('button.a.r.evo', GLASS.pill, { key: 'evo', away: S.scene && RIGHT[0], inert: !!S.scene, 'aria-expanded': String(S.open === 'evolution'), onclick: () => S.open === 'evolution' ? stepBack() : open('evolution') },
       h('svg', { width: 46, height: 46, viewBox: '0 0 46 46', 'aria-hidden': 'true', 'stroke-width': 4 }, h('circle', { cx: 23, cy: 23, r: 19, 'stroke-opacity': '.2' }), h('circle.ring', { cx: 23, cy: 23, r: 19, ring: passed, transform: 'rotate(-90 23 23)' })),
       h('span', { style: 'flex:1;min-width:0' }, h('span.h2', null, tr('Generation {0}', D.generation)), h('span.m.s', null, S.busy === 'evolve' ? tr('Testing small changes') : e.enabled ? tr('Next within {0}', span(e.next_sec)) : tr('Automatic evolution is off'))), icon('down', 20, { class: 'turn' + (S.open === 'evolution' ? ' on' : '') })),
-    isNarrow() && S.side && h('aside.a.side.over.in', { key: 'side' + S.view, leave: true }, S.view === 'news' ? [direction(), gemini()] : [market(), log()])
+    isNarrow() && S.side && h('aside.a.side.over.in', { key: 'side' + S.view, leave: true }, S.view === 'news' ? [direction(), reasons(), gemini()] : [market(), log()])
   ];
 }
 
 async function evolve() {
   const before = D.generation;
-  close(); S.busy = 'evolve'; accept(await call('evolve_now'));
+  clear(); S.busy = 'evolve'; accept(await call('evolve_now'));
   const wait = setInterval(() => {
     if (D.generation === before && (evolve.tries = (evolve.tries || 0) + 1) < 40) return;
     clearInterval(wait); evolve.tries = 0;
@@ -418,7 +353,7 @@ function evolution() {
   const e = D.evolution, busy = S.busy === 'evolve';
   return sheet('section.sheet.v.in.evolution', { key: 'evolution', leave: true, 'aria-label': tr('Evolution') },
     h('div.rb', { style: 'gap:16px' }, h('div', null, h('div.h3', null, tr('Evolve automatically')), h('div.m', null, tr('Each bot tests small changes on past prices and keeps only what holds up'))), toggle(tr('Evolve automatically'), e.enabled, async () => accept(await call('toggle_auto_evolve')))),
-    h('div', null, h('div', { style: 'margin-bottom:8px' }, tr('Every')), choice(tr('Every'), e.interval_sec, EVERY.map((hours) => [hours * 3600, tr('{0} h#every', hours)]), async (sec) => accept(await call('set_evolve_interval', sec))), e.enabled && h('div.m.s', { style: 'margin:8px 4px 0' }, tr(e.next_trades === 1 ? 'Or earlier, after 1 more closed trade' : 'Or earlier, after {0} more closed trades', e.next_trades))),
+    h('div', null, h('div', { style: 'margin-bottom:8px' }, tr('Every')), choice(tr('Every'), e.interval_sec, EVERY.map((hours) => [hours * 3600, tr('{0} h#every', hours)]), async (sec) => accept(await call('set_evolve_interval', sec))), h('div.m.s.later', { class: 'm s later' + (e.enabled ? ' now' : '') }, tr(e.next_trades === 1 ? 'Or earlier, after 1 more closed trade' : 'Or earlier, after {0} more closed trades', e.next_trades))),
     h('button.b.p.h3.wide', { disabled: busy, onclick: evolve }, tr(busy ? 'Testing small changes' : 'Evolve now')),
     h('div.sc.fill', { tabindex: 0, 'aria-label': tr('Recent generations') }, h('h3.h3', { style: 'margin-bottom:6px' }, tr('Recent generations')),
       e.events.length ? e.events.toReversed().map((past) => h('div.r.ln.gen', { key: past.ts }, h('span', null, past.to_gen), h('span', null, heard(past.summary)), h('span.m.s', null, ago(past.ts)))) : h('p.m', null, tr('None yet in this session.'))));
@@ -434,8 +369,8 @@ const toast = () => S.toast && sheet('div.r.toast.in', { key: S.toast.key, leave
 /* Every new trade is announced once */
 let announced = null;
 function announce() {
-  const top = Math.max(0, ...D.fills.map((f) => f.ts));
-  if (announced !== null) D.fills.filter((f) => f.ts > announced).slice(0, 3).reverse().forEach((f) => {
+  const top = Math.max(announced || 0, ...D.fills.map((f) => f.seq));
+  if (announced !== null) D.fills.filter((f) => f.seq > announced).slice(0, 3).reverse().forEach((f) => {
     const w = fillWords(f);
     follow(f);
     say(f.seat, w.told, f.is_entry ? tr('At {0}. {1}', num(f.price), w.why) : tr('{0} at {1}. {2}', w.result, num(f.price), w.why));
@@ -445,35 +380,47 @@ function announce() {
 
 /* --- Dialogs ------------------------------------------------------------------------------------------ */
 
-const shut = () => h('button.b.f.c.round', { 'aria-label': tr('Close'), onclick: close }, icon('close', 18));
-/* The focus goes back to where it was, once nothing plays any more */
-const focusIn = (el) => { const before = document.activeElement; el.leaves = () => staged() ? setTimeout(el.leaves, 100) : before && before.isConnected && before.focus({ preventScroll: true }); setTimeout(() => el.focus({ preventScroll: true })); };
+const shut = () => h('button.b.f.c.round', { 'aria-label': tr('Close'), tip: [tr('Close'), 'Esc'], onclick: () => dismiss() }, icon('close', 18));
+/* The focus goes back to where it was before the first of the windows that lay over each other, once nothing plays any more */
+let opener = null;
+const focusIn = (el) => {
+  if (!S.open) opener = document.activeElement; // the order; for a window see onward()
+  const give = () => {
+    if (staged()) return setTimeout(give, 100);
+    if (DIALOGS[S.open]) return;
+    const to = S.scene === 'order' ? document.querySelector('.order') : opener;
+    document.activeElement.blur(); // what is on its way out hears no more keys
+    if (to && to.isConnected) to.focus({ preventScroll: true });
+  };
+  el.leaves = () => queueMicrotask(give); // once the page below can be used again
+  setTimeout(() => el.contains(document.activeElement) || el.focus({ preventScroll: true }));
+};
 const dialog = (name, label, props, ...kids) => sheet(`section.v.dialog.${name}.in`, { key: name, leave: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: -1, ref: focusIn, ...props }, kids);
 
-const ask = (question) => open('ask', { question });
 const QUESTIONS = {
-  exit: () => ['Close TradeBot0?', 'Save now and all six seats continue from here next time.', ['Save and close', () => leave(true)], ['Close without saving', () => leave(false)], ['Keep running', dismiss]],
-  reset: () => ['Reset all portfolios?', 'You and the five bots go back to $100,000 and open positions close. Evolved settings, trade history and preferences stay.', ['Keep trading', dismiss], ['Reset portfolios', resetAll]],
-  wipe: () => ['Delete all local data?', 'Your Gemini key, preferences, all six portfolios, the trade history and saved news leave this PC. This cannot be undone.', ['Keep my data', dismiss], ['Delete everything', wipeAll]],
+  exit: () => ['Close TradeBot0?', 'Save now and all six seats continue from here next time.', ['Save and close', () => leave(true)], ['Close without saving', () => leave(false)], ['Keep running', () => dismiss()]],
+  reset: () => ['Reset all portfolios?', 'You and the five bots go back to $100,000 and open positions close. Evolved settings, trade history and preferences stay.', ['Keep trading', () => dismiss()], ['Reset portfolios', resetAll]],
+  wipe: () => ['Delete all local data?', 'Your Gemini key, preferences, all six portfolios, the trade history and saved news leave this PC. This cannot be undone.', ['Keep my data', () => dismiss()], ['Delete everything', wipeAll]],
   wiping: () => ['Deleting your data', 'This takes a few seconds.'],
   wiped: () => ['Everything was deleted', S.said, ['Set up again', async () => { await call('save_look', { language: S.look.language }); location.reload(); }]], // in the same language
-  kept: () => ['Not everything was deleted', S.said, ['Try again', wipeAll], ['Close', dismiss]],
-  unkey: () => ['Remove the API key?', 'The bots stop reading the news until you add a key again. Everything else stays.', ['Keep the key', dismiss], ['Remove key', removeKey]],
-  offline: () => ['The connection is gone', 'Trading is paused. No bot opens or closes anything, and it goes on by itself as soon as prices are back.', null, ['Close TradeBot0', () => ask('exit')]]
+  kept: () => ['Not everything was deleted', S.said, ['Try again', wipeAll], ['Close', () => dismiss()]],
+  unkey: () => ['Remove the API key?', 'The bots stop reading the news until you add a key again. Everything else stays.', ['Keep the key', () => dismiss()], ['Remove key', removeKey]],
+  offline: () => ['The connection is gone', 'Trading is paused. No bot opens or closes anything, and it goes on by itself as soon as prices are back.', null, ['Close TradeBot0', () => open('exit')]]
 };
-function dismiss() { if (S.question === 'exit') call('cancel_shutdown_prompt'); if (!['wiping', 'wiped'].includes(S.question)) close(); }
+/* Closes what is on top, unless it has to be answered */
+function dismiss() { if (['wiping', 'wiped', 'offline'].includes(S.open)) return; if (S.open === 'exit') call('cancel_shutdown_prompt'); stepBack(); }
 function question(name) {
   const [key, text, yes, other, last] = QUESTIONS[name](), title = tr(key);
   return sheet('section.v.dialog.ask.in', { key: 'ask-' + name, leave: true, role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1, ref: focusIn }, h('h2', null, title), h('p.m', null, text === S.said ? heard(text) : tr(text)), yes && h('button.b.p.h3', { onclick: yes[1] }, tr(yes[0])), other && h('button.b.f.h3', { onclick: other[1], style: 'color:var(--down)' }, tr(other[0])), last && h('button.b.h3.last', { onclick: last[1] }, tr(last[0])));
 }
 /* Without saving, Python also takes back whether the user has joined the bots */
 async function leave(save) { clearInterval(poll.timer); clearTimeout(look.timer); set({ open: '' }); if (save) await call('save_look', S.look); call('shutdown', save); }
-async function resetAll() { close(); const state = await call('reset_arena'); announced = null; accept(state); }
+async function resetAll() { clear(); const state = await call('reset_arena'); announced = null; accept(state); }
 async function wipeAll() {
-  set({ question: 'wiping' }); clearInterval(poll.timer);
+  set({ open: 'wiping' }); clearInterval(poll.timer);
   const answer = await call('delete_all_local_data') || SILENT;
   if (!answer.ok) startPolling();
-  set({ question: answer.ok ? 'wiped' : 'kept', said: answer.message || answer.error });
+  set({ open: answer.ok ? 'wiped' : 'kept', said: answer.message || answer.error });
 }
 
 function seatDetails() {
@@ -481,7 +428,7 @@ function seatDetails() {
   const facts = [['Position', row.side ? tr(row.side > 0 ? 'Long {0}' : 'Short {0}', eth(row.qty)) : tr('None')], ['Open result', row.side ? dollars(row.unrealized_pnl) : tr('None')], ['Trades won', row.closed_trades ? num(row.win_rate_pct, 0) + '%' : tr('None yet')], ['Worst drop', num(row.max_dd_pct, 1) + '%'], ['Sharpe', row.closed_trades ? num(row.sharpe) : tr('None yet')]];
   const genes = you ? houseRules() : Object.entries(row.settings).filter(([key]) => GENES[key]).map(([key, v]) => [GENES[key][0], GENES[key][1](v)]);
   /* It folds back into the card of the seat that is shown at the end */
-  const home_ = () => { const card = cardOf(S.seat); return card && !calm() ? { box: card.getBoundingClientRect() } : true; };
+  const home_ = () => { const card = !DIALOGS[S.open] && cardOf(S.seat); return card && !calm() ? { box: card.getBoundingClientRect() } : true; };
   return dialog('details', name, { class: 'o v dialog details' + (S.unfold ? '' : ' in'), from: S.unfold, leave: home_ },
     h('div.rb', null, h('div.r.in1.picks', null, [...ranked().filter((r) => r.id !== 'you'), !locked() && D.you].filter(Boolean).map((r) => h('button.b.r.w', { key: r.id, 'aria-pressed': String(r.id === row.id), 'aria-label': nameOf(r.id), onclick: () => set({ seat: r.id }) }, bead(r.id), h('span', null, titleOf(r.id))))), shut()),
     h('div.dp', null, chartOf(row, color, { class: 'a', role: 'img', 'aria-label': tr('Equity over time') }, '.24', 2.5), h('div.rb.on', null, h('div', null, h('h2.h1', null, name), h('div.sum', null, digits('$' + num(row.equity), { key: row.id }))), h('div.e', null, h('div.back', { style: 'color:' + tone(row.roi_pct) }, digits(percent(row.roi_pct), { key: row.id })), place ? tr('{0} of {1}, {2}', place, field().length, lever(row.leverage)) : lever(row.leverage)))),
@@ -492,24 +439,46 @@ function seatDetails() {
 
 /* --- Settings and first start ------------------------------------------------------------------------------ */
 
-const KEY_SHAPE = /^(AIza|AQ\.)[\w.-]{20,}$/; // of keys from Google
-const KEY_WORDS = { '': 'Windows encrypts it on this PC. You can change it later in Settings', checking: 'Asking Google whether it works', good: 'It works. TradeBot0 can read the news' };
-/* Has a key checked by Google and, if it works, stored */
-async function saveKey() {
-  const key = S.key.trim();
-  if (!key || S.busy) return;
+/* A key is tested when the user says so, and saved once it works. Nothing is asked, and nothing goes on, by itself. */
+const KEY_WORDS = { checking: 'Asking Google whether it works', good: 'It works. TradeBot0 can read the news' };
+async function aboutKey(name, ...args) {
+  if (S.busy) return;
   set({ busy: 'key', keySaid: { state: 'checking' } });
-  const saved = await call('save_key', key) || SILENT;
+  const answer = await call(name, ...args) || SILENT;
   S.busy = '';
-  if (saved.ok) await readSetup();
-  set({ key: saved.ok ? '' : S.key, keySaid: saved.ok ? { state: 'good' } : { state: 'bad', text: saved.error } });
-  if (saved.ok && S.page === 'key') setTimeout(() => { if (S.page === 'key') set({ page: 'look' }); }, calm() ? 0 : 1100); // long enough to read that it works
+  if (answer.ok) await readSetup();
+  const here_ = S.open === 'settings' || S.page === 'key'; // whoever has left meanwhile does not find an old answer later on
+  set({ keySaid: !here_ ? null : answer.ok ? { state: 'good' } : { state: 'bad', text: answer.error }, ...(answer.ok && { key: '', changing: false, bare: false }) }); // it is saved: nothing of it stays on the page
+  if (answer.ok && S.page === 'key') setTimeout(() => S.page === 'key' && document.querySelector('.first .cta').focus());
 }
-async function removeKey() { const answer = await call('remove_api_key'); await readSetup(); open('settings', { settings: 'ai', keySaid: answer && answer.ok ? { state: '', text: 'The key was removed' } : { state: 'bad', text: (answer && answer.error) || 'The key could not be removed' } }); }
-const keySays = (fallback) => { const said = S.keySaid || { state: '' }, text = said.text ? heard(said.text) : tr(said.state ? KEY_WORDS[said.state] : fallback); return h('span', { role: 'status', swap: text, style: `color:${{ good: 'var(--up)', bad: 'var(--down)' }[said.state] || 'var(--muted)'}` }, text); };
-/* On the first start a key that was pasted is checked at once. Only what looks like one: anything else stays here. */
-const typedKey = (e) => { set({ key: e.target.value, keySaid: null }); if (S.page === 'key' && e.inputType === 'insertFromPaste' && KEY_SHAPE.test(S.key.trim())) saveKey(); };
-const keyInput = (props) => h('input.in1', { id: 'gemini-key', type: 'password', value: S.key, placeholder: tr('Paste a key'), autocomplete: 'off', spellcheck: 'false', oninput: typedKey, ...props });
+const saveKey = () => { if (S.key.trim()) aboutKey('save_key', S.key.trim()); };
+async function pasteKey() { const answer = await call('paste_key') || SILENT; set(answer.ok ? { key: answer.key, keySaid: null } : { keySaid: { state: 'bad', text: answer.error } }); }
+async function removeKey() { const answer = await call('remove_api_key'); await readSetup(); stepBack({ settings: 'ai', changing: false, keySaid: answer && answer.ok ? { state: '', text: 'The key was removed' } : { state: 'bad', text: (answer && answer.error) || 'The key could not be removed' } }); }
+/* What came of a test, or else what there is to know */
+function keySays(otherwise) {
+  const { state, text } = S.keySaid || {}, words = text ? heard(text) : state ? tr(KEY_WORDS[state]) : otherwise;
+  return h('div.r.says', { role: 'status', swap: words, style: `color:${{ good: 'var(--up)', bad: 'var(--down)' }[state] || 'var(--muted)'}` }, { good: 1, bad: 1 }[state] && icon(state === 'good' ? 'check' : 'close', 20), h('span', null, words));
+}
+const testing = () => tr(S.busy === 'key' ? 'Testing' : 'Test');
+const freeKey = () => h('button.b.w.link', { type: 'button', onclick: () => call('open_external_url', LINKS.key) }, tr('Get a free key'), icon('link', 16));
+/* A place for a key, and the buttons to paste and to test it */
+const keyEntry = (hint, otherwise) => [
+  h('div.secret', { key: 'field' }, h('input.in1', { id: 'gemini-key', type: S.bare ? 'text' : 'password', value: S.key, placeholder: hint, 'aria-label': tr('Gemini API key'), autocomplete: 'off', spellcheck: 'false', readonly: S.busy === 'key', oninput: (e) => set({ key: e.target.value, keySaid: null }) }),
+    S.key && h('button.b.c.inh', { key: 'bare', leave: true, type: 'button', 'aria-label': tr(S.bare ? 'Hide the key' : 'Show the key'), tip: tr(S.bare ? 'Hide the key' : 'Show the key'), onclick: () => set({ bare: !S.bare }) }, icon(S.bare ? 'hidden' : 'eye', 20))),
+  h('div.halves', { key: 'halves' }, h('button.b.f.h3', { type: 'button', onclick: pasteKey, disabled: !!S.busy }, tr('Paste')), h('button.b.f.h3', { disabled: !S.key.trim() || !!S.busy }, testing()),
+    S.changing && h('button.b.f.h3', { key: 'cancel', type: 'button', onclick: goBack }, tr('Cancel'))),
+  keySays(otherwise)
+];
+/* The key in the settings: the one that is saved, how it does and what can be done with it, or a place for a new one */
+const keyless = () => !S.setup.gemini_key_configured || S.changing;
+function keySettings() {
+  const trouble = D ? troubleWith(D.ai) : '', online = D && D.ai.online;
+  return h('div.well.keys', { grows: true }, h('form.v', { onsubmit: (e) => { e.preventDefault(); saveKey(); } }, !keyless() ? [
+    h('div.r', { key: 'saved' }, light(trouble), h('span.h3.grow', null, tr('Key saved')), !trouble && h('span.m', null, tr(online ? 'Connected' : 'Not connected'))), // else the line below tells what is wrong
+    keySays(trouble || (online ? tr('{0} reads the news with it', modelName(D.ai.model_in_use)) : tr('Windows keeps it encrypted on this PC'))),
+    h('div.halves', { key: 'what' }, h('button.b.f.h3', { type: 'button', disabled: !!S.busy, onclick: () => aboutKey('test_key') }, testing()), h('button.b.f.h3', { type: 'button', disabled: !!S.busy, onclick: () => set({ changing: true, key: '', keySaid: null }) }, tr('Change#key')), h('button.b.f.h3', { type: 'button', disabled: !!S.busy, onclick: () => open('unkey'), style: 'color:#FFB79C' }, tr('Remove')))
+  ] : keyEntry(tr('Paste a key'), tr('It is saved as soon as a test shows that it works'))));
+}
 
 /* The background: by day, by night, or as the sun stands. The names are those of its small pictures. */
 const night = () => S.look.sky === 'auto' ? daylight.night() : S.look.sky === 'dark' ? 1 : 0;
@@ -538,52 +507,77 @@ async function talk(language) {
 
 const PAGES = {
   ai: () => [h('h3.h1', null, 'Gemini'),
-    h('div', null, h('label.h3', { for: 'gemini-key' }, tr('API key')), h('div.m', null, tr('Optional. Lets TradeBot0 read the news. Windows encrypts it on this PC')), h('form.r.keyrow', { onsubmit: (e) => { e.preventDefault(); saveKey(); } }, keyInput(), h('button.b.f.h3.small', { disabled: !S.key.trim() || !!S.busy }, tr('Check and save'))),
-      h('div.rb.says', null, keySays(!S.setup.gemini_key_configured ? 'No key saved' : D && D.ai.online ? 'A key is saved and working' : 'A key is saved'), h('button.b.w.link', { onclick: () => call('open_external_url', LINKS.key) }, tr('Get a free key'), icon('link', 16)))),
+    h('div', null, h('div.rb.key', null, h('div.h3', null, tr('Gemini API key')), keyless() && freeKey()), h('div.m', null, tr('Optional. Lets TradeBot0 read the news. Windows encrypts it on this PC')), keySettings()),
     h('div.v', { style: 'gap:4px' }, h('div.h3', { style: 'margin-bottom:6px' }, tr('Model')), MODELS.map(([id, name, text]) => h('button.b.rb.model', { key: id, 'aria-pressed': String(S.setup.gemini_model === id), onclick: () => savePrefs(id) }, h('span.w', null, name), h('span.m', null, tr(text)))),
       h('div.m.s', { style: 'padding:6px 16px 0' }, tr('When its free requests run out, {0} takes over', MODELS[2][1]))),
-    line(tr('Load articles ahead of time'), tr('Opens faster, uses more of your Gemini quota'), toggle(tr('Load articles ahead of time'), S.setup.preload_intel_articles, () => savePrefs(null, !S.setup.preload_intel_articles)), true)],
+    line(tr('Load articles ahead of time'), tr('Opens faster, uses more of your Gemini quota'), toggle(tr('Load articles ahead of time'), S.setup.load_articles_ahead, () => savePrefs(null, !S.setup.load_articles_ahead)), true)],
   look: () => [h('h3.h1', null, tr('Appearance')), h('div', null, h('div.h3', { style: 'margin-bottom:12px' }, tr('Background')), skies())],
   language: () => [h('h3.h1', null, tr('Language')),
     h('div.v', { style: 'gap:4px' }, LANGUAGES.map(([id, name]) => { const note = tr(TONGUES[id]); return h('button.b.rb.model', { key: id, 'aria-pressed': String(S.look.language === id), onclick: () => talk(id) }, h('span.w', { lang: id }, name), note !== name && h('span.m', null, note)); })),
     h('p.m', null, tr('With a Gemini key, headlines and articles follow too. Without one, headlines stay in English.'))],
-  data: () => S.doc ? [h('div.r', { style: 'gap:10px' }, h('button.b.f.c.round', { 'aria-label': tr('Back'), onclick: () => set({ doc: null }) }, icon('right', 18, { style: 'transform:scaleX(-1)' })), h('h3.h1', null, tr(S.doc.title))), h('div.sc.doc.fill', { tabindex: 0, key: S.doc.title }, markdown(S.doc.text))]
-    : [h('h3.h1', null, tr('Data and legal')), h('div', null, line(tr('Reset portfolios'), tr('Back to $100,000 each. Keeps evolved settings and history'), small(tr('Reset'), () => ask('reset')), true), line(tr('Remove API key'), tr('News reading stops until you add a key again'), small(tr('Remove'), () => ask('unkey'), { disabled: !S.setup.gemini_key_configured })), line(tr('Delete all local data'), tr('Key, settings, portfolios, history and saved news'), small(tr('Delete all'), () => ask('wipe'), { style: 'color:#FFB79C' })),
+  data: () => S.doc ? [h('div.r', { style: 'gap:10px' }, h('button.b.f.c.round', { 'aria-label': tr('Back'), tip: [tr('Back'), 'Esc'], onclick: goBack }, icon('right', 18, { style: 'transform:scaleX(-1)' })), h('h3.h1', null, tr(S.doc.title))), h('div.sc.doc.fill', { tabindex: 0, key: S.doc.title }, markdown(S.doc.text))]
+    : [h('h3.h1', null, tr('Data and legal')), h('div', null, line(tr('Reset portfolios'), tr('Back to $100,000 each. Keeps evolved settings and history'), small(tr('Reset'), () => open('reset')), true), line(tr('Delete all local data'), tr('Key, settings, portfolios, history and saved news'), small(tr('Delete all'), () => open('wipe'), { style: 'color:#FFB79C' })),
       h('div.r.ln.docs', null, DOCS.map(([key, name]) => h('button.b.w', { key, onclick: () => readDoc(key) }, tr(name))), h('button.b.w', { onclick: () => call('open_external_url', LINKS.issues) }, tr('Report a problem'))), h('div.m.s', { style: 'padding:6px 14px 0' }, tr('Version {0}', String(S.setup.version || '').replace(/^V/, ''))))]
 };
 async function savePrefs(model, ahead = null) { const answer = await call('update_ai_preferences', model, ahead); if (answer && answer.ok) Object.assign(S.setup, answer); else say('you', tr('Not saved'), heard((answer || SILENT).error)); draw(); }
-const settings = () => dialog('settings', tr('Settings'), null, h('div.v.tabs', null, h('h2.h1', null, tr('Settings')), [['ai', 'Gemini'], ['look', tr('Appearance')], ['language', tr('Language')], ['data', tr('Data and legal')]].map(([key, name]) => h('button.b.w', { key, 'aria-pressed': String(S.settings === key), onclick: () => set({ settings: key, doc: null }) }, name))), h('div.v.inh.page', { key: S.settings }, shut(), PAGES[S.settings]()));
+const settings = () => dialog('settings', tr('Settings'), null, h('div.v.tabs', null, h('h2.h1', null, tr('Settings')), [['ai', 'Gemini'], ['look', tr('Appearance')], ['language', tr('Language')], ['data', tr('Data and legal')]].map(([key, name]) => h('button.b.w', { key, 'aria-pressed': String(S.settings === key), onclick: () => set({ settings: key, doc: null, changing: false, key: '', keySaid: null }) }, name))), h('div.v.inh.page', { key: S.settings }, shut(), h('div.sc.v.fill', { key: S.doc ? 'doc' : 'page' }, PAGES[S.settings]())));
 
+/* A field to search in. Once something stands in it, it makes way on the right for a button that empties it; Esc does the same. */
+const searchField = (words, hint, find, props, more) => h('div.r.search', { ...props, class: 'r search ' + ((props || {}).class || '') + (words ? ' filled' : '') }, h('label', null, icon('find', 18), h('input.in1', { value: words, placeholder: hint, 'aria-label': hint, oninput: (e) => find(e.target.value), ...more,
+  onkeydown: (e) => { if (e.key === 'Escape' && words) { e.preventDefault(); e.stopPropagation(); find(''); } else if (more && more.onkeydown) more.onkeydown(e); } })),
+  h('button.b.f.c', { 'aria-label': tr('Clear the search'), tip: [tr('Clear the search'), 'Esc'], inert: !words, onclick: (e) => { find(''); e.currentTarget.parentElement.querySelector('input').focus(); } }, icon('close', 16)));
+
+/* Everything the app can do: [id, name, key, what to do, whether it opens something over the finder, which is there again afterwards] */
 const COMMANDS = () => [
-  ['Trade', 'T', () => newOrder()], ['Pause or resume quotes', 'Space', togglePause], ['Evolution', 'E', () => open('evolution')], [S.look.compete ? 'Stop competing with the bots' : 'Compete with the bots', 'C', () => S.look.compete ? look({ compete: false }) : join()],
-  ['Go to Arena', '1', () => visit('arena')], ['Go to News', '2', () => visit('news')], ordering() ? [S.look.fit_ticket ? 'Focus on the candles' : 'Fit this order on the chart', 'F', () => look({ fit_ticket: !S.look.fit_ticket })] : [S.look.fit_orders ? 'Focus on the candles' : 'Fit every order on the chart', 'F', () => look({ fit_orders: !S.look.fit_orders })],
-  ['Show only the chart', 'H', () => alone()], ['Reset portfolios', 'R', () => ask('reset')], ['Settings', 'S', () => open('settings')]
+  ['trade', 'Trade', 'T', () => newOrder()], ['pause', 'Pause or resume quotes', 'Space', togglePause], ['evolution', 'Evolution', 'E', () => open('evolution'), true],
+  S.look.compete ? ['rank', 'Leave the ranking', 'C', () => rank(false)] : locked() ? ['rank', 'Compete with the bots', 'C', join] : ['rank', 'Enter the ranking', 'C', () => rank(true)],
+  ['arena', 'Go to Arena', '1', () => visit('arena')], ['news', 'Go to News', '2', () => visit('news')], ordering() ? ['fit', S.look.fit_ticket ? 'Focus on the candles' : 'Fit this order on the chart', 'F', () => look({ fit_ticket: !S.look.fit_ticket })] : ['fit', S.look.fit_orders ? 'Focus on the candles' : 'Fit every order on the chart', 'F', () => look({ fit_orders: !S.look.fit_orders })],
+  ['alone', S.scene === 'alone' ? 'Show everything' : 'Show only the chart', 'H', () => alone()], ['full', 'Full screen', 'F11', () => call('toggle_fullscreen')], ['reset', 'Reset portfolios', 'R', () => open('reset'), true], ['settings', 'Settings', 'S', () => open('settings'), true], ['exit', 'Save and exit', 'Alt F4', () => open('exit'), true]
 ];
 function finder() {
-  const words = S.find.trim().toLowerCase(), found = COMMANDS().filter(([name]) => `${tr(name)} ${name}`.toLowerCase().includes(words)), run = (action) => { close(); action(); }, title = tr('Find a command');
-  return dialog('finder', title, null, h('label.search.big', null, icon('find', 22), h('input.in1', { value: S.find, placeholder: title, 'aria-label': title, ref: (el) => setTimeout(() => el.focus()), oninput: (e) => set({ find: e.target.value }), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing && found.length) run(found[0][2]); } })),
-    h('div.v', { flip: true, style: 'gap:2px' }, found.map(([name, key, action]) => h('button.b.rb.command', { key, onclick: () => run(action) }, tr(name), h('kbd', null, key === 'Space' ? tr(key) : key))), !found.length && h('p.empty', { key: 'none' }, tr('No command matches.'))));
+  const words = S.find.trim().toLowerCase(), all = COMMANDS(), found = all.filter(([, name]) => `${tr(name)} ${name}`.toLowerCase().includes(words)), title = tr('Find a command'), recent = S.look.recent.map((id) => all.find((one) => one[0] === id)).filter(Boolean);
+  const run = ([id, , , act, stays]) => { look({ recent: [...new Set([id, ...S.look.recent])].slice(0, 6) }); if (!stays) stepBack(); act(); };
+  return dialog('finder', title, null, searchField(S.find, title, (find) => set({ find }), { class: 'big' }, { ref: (el) => setTimeout(() => el.focus()), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing && found.length) run(found[0]); } }),
+    /* Its place is always there, so nothing below it moves when the first one comes */
+    h('div.recent', null, h('div.rb.s', null, h('span.m.w', null, tr('Recent searches')), recent.length > 0 && h('button.b.w.inh', { onclick: () => look({ recent: [] }) }, tr('Clear'))),
+      h('div.r', { flip: true }, recent.map((one) => h('button.b.f.w', { key: one[0], tabindex: -1, onclick: () => run(one) }, tr(one[1]))), !recent.length && h('span.m', { key: 'none' }, tr('What you choose here can be found again in this place.')))),
+    h('div.sc.v.fill', { flip: true, style: 'gap:2px' }, found.map((one) => h('button.b.rb.command', { key: one[2], onclick: () => run(one) }, tr(one[1]), h('kbd', null, one[2] === 'Space' ? tr(one[2]) : one[2]))), !found.length && h('p.empty', { key: 'none' }, tr('No command matches.'))));
 }
 
 /* The way in: the sun rises while the app gets ready, and stops where the chart shows the newest price */
 function welcome() {
-  const start = S.page === 'start', key = S.page === 'key', good = S.keySaid && S.keySaid.state === 'good';
-  return h('main.view.welcome.in', { key: 'welcome', leave: true },
+  const start = S.page === 'start', key = S.page === 'key', good = S.setup.gemini_key_configured && !S.key.trim(); // tested, and saved for that reason
+  return h('main.view.welcome.in', { key: 'welcome', leave: true, class: 'view welcome in' + (S.backward ? ' backward' : '') },
     start ? h('div.words.in', { key: 'start', leave: true }, h('div.name', null, 'TradeBot0'), h('div.r.step', null, h('span.w', { role: 'status' }, digits(S.share + '%')), h('span', { swap: S.step }, tr(S.step))))
-      : h('div.words.in', { key: S.page, leave: true }, h('p.m', null, tr('{0} of {1}#step', key ? 1 : 2, 2)), h('h1', null, tr(key ? 'Should the bots read the news?' : 'How should it look?')), h('p.sub', null, tr(key ? 'With a Gemini key, TradeBot0 reads the headlines and stops trades that go against strong news. Without one, the bots trade on prices alone.' : 'You can change it at any time in Settings.'))),
-    !start && pane('section.a.v.first.in', GLASS.first, { key: 'first', leave: true, 'aria-label': tr('First start') }, key
-      ? h('form.v.inh', { key: 'key', onsubmit: (e) => { e.preventDefault(); if (good) set({ page: 'look' }); else saveKey(); } }, h('label.h1', { for: 'gemini-key' }, tr('Gemini API key')), keyInput({ disabled: good, placeholder: tr(good ? 'Key saved' : 'Paste a key') }), h('div.rb.says', null, keySays(KEY_WORDS['']), h('button.b.f.w.small', { type: 'button', onclick: () => call('open_external_url', LINKS.key) }, tr('Get a free key'))),
-        h('button.b.p.cta', { disabled: !good && (!S.key.trim() || !!S.busy) }, tr(good ? 'Continue' : 'Check and save')), h('button.b.h3.last', { type: 'button', onclick: withoutKey, disabled: !!S.busy, style: good ? 'visibility:hidden' : '' }, tr('Go on without a key')))
-      : h('div.v.inh', { key: 'look' }, h('div.h1', null, tr('Background')), skies(), h('button.b.p.cta', { onclick: () => begin() }, tr('Start trading')), h('button.b.h3.last', { onclick: () => set({ page: 'key' }) }, tr('Back')))));
+      : h('div.words.turn', { key: S.page, leave: true }, h('p.m', null, tr('{0} of {1}#step', key ? 1 : 2, 2)), h('h1', null, tr(key ? 'Should the bots read the news?' : 'How should it look?')), h('p.sub', null, tr(key ? 'With a Gemini key, TradeBot0 reads the headlines and stops trades that go against strong news. Without one, the bots trade on prices alone.' : 'You can change it at any time in Settings.'))),
+    !start && pane('section.a.first.in', GLASS.first, { key: 'first', leave: true, grows: true, 'aria-label': tr('First start') }, h('div.steps', null, key
+      ? h('form.v.turn', { key: 'key', leave: true, onsubmit: (e) => { e.preventDefault(); if (good) turn('look', e.submitter); else saveKey(); } }, h('div.rb', null, h('label.h1', { for: 'gemini-key' }, tr('Gemini API key')), freeKey()),
+        h('div.v.entry', null, keyEntry(tr(good ? 'Key saved' : 'Paste a key'), tr(good ? 'A key is saved' : 'Windows encrypts it on this PC. You can change it later in Settings'))),
+        h('button.b.p.cta', { type: 'button', disabled: !good || !!S.busy, onclick: (e) => turn('look', e.currentTarget) }, tr('Next')), !good && h('button.b.h3.last.inh', { key: 'without', type: 'button', onclick: (e) => withoutKey(e.currentTarget), disabled: !!S.busy }, tr('Go on without a key')))
+      : h('div.v.turn', { key: 'look', leave: true }, h('div.h1', null, tr('Background')), h('div', null, skies()), h('button.b.p.cta', { onclick: (e) => { turn('start', e.currentTarget); begin(); } }, tr('Start trading')), h('button.b.h3.last', { onclick: goBack }, tr('Back'))))));
 }
-async function withoutKey() { set({ busy: 'key' }); const answer = await call('continue_without_key') || SILENT; set({ busy: '', ...(answer.ok ? { page: 'look' } : { keySaid: { state: 'bad', text: answer.error } }) }); }
+/* Another step of the first start. The next one comes from the right and the one before from the left, line by line, and light and a wave
+ * run out over the sea from the button that was pressed. */
+let ring = null;
+function turn(page, button) {
+  if (button && !calm()) { const r = button.getBoundingClientRect(); ring = { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, began: performance.now() }; }
+  set({ page, backward: !button, keySaid: null });
+}
+async function withoutKey(button) { set({ busy: 'key' }); const answer = await call('continue_without_key') || SILENT; S.busy = ''; if (answer.ok) turn('look', button); else set({ keySaid: { state: 'bad', text: answer.error } }); }
 
 /* How high the sun is, how dark the look, where it stands, how much of this sky covers the chart, and
  * how far its light reaches over the water, candle by candle. */
 let sun = [0.22, 0, 0.713, 1, 0], sunGoal = '', stopSun = () => {};
 /* During the first start it stands between the words and the pane, however small the window is */
 const between = () => Math.min(0.518, 0.941 - (Math.min(560, innerWidth * 0.42) + Math.max(34, innerHeight * 0.057) + 28) / innerWidth);
-const dawn = (pen) => { if (sun[3]) sunrise(pen, { sea: pen.h * 0.647, r: Math.max(34, pen.h * 0.057), climb: pen.h * 0.296, x: pen.w * sun[2] }, ...sun.slice(0, 2), sun[3], sun[4]); };
+function dawn(pen) {
+  if (!sun[3]) return;
+  sunrise(pen, { sea: pen.h * 0.647, r: Math.max(34, pen.h * 0.057), climb: pen.h * 0.296, x: pen.w * sun[2] }, ...sun.slice(0, 2), sun[3], sun[4]);
+  const age = ring ? (performance.now() - ring.began) / 1000 : 9, fade = Math.exp(-age * 2.9) * (1 - age / 2), far = 1500 * (1 - Math.exp(-age * 1.7));
+  if (age > 2) return;
+  pen.wave(ring.x, ring.y, far, 20 * fade); pen.above();
+  pen.light(ring.x, ring.y, 190 + far * 0.7, 40 + far * 0.34, blend('#FFE2B4', '#CFE0FF', sun[1]), 0.55 * fade);
+}
 function moveSun() {
   const start = S.page === 'start', inside = S.page === 'arena', way = start || inside, to = [way ? 0.22 + S.share * 0.0078 : S.page === 'key' ? 0.36 : 0.66, night(), way ? 0.713 : between(), inside ? 0 : 1, way ? S.share / 100 : 1], from = sun;
   if (!S.page || to.join() === sunGoal || inside && !sun[3]) return;
@@ -597,7 +591,7 @@ const app = document.getElementById('app'), sky = document.getElementById('sky')
 let chartEl = null, queued = false;
 const narrow = window.matchMedia('(max-width: 1299px), (max-height: 779px)');
 const isNarrow = () => narrow.matches;
-const DIALOGS = { seat: seatDetails, settings, find: finder, ask: () => question(S.question), offline: () => question('offline') };
+const DIALOGS = { seat: seatDetails, settings, find: finder, ...Object.fromEntries(Object.keys(QUESTIONS).map((name) => [name, () => question(name)])) };
 
 function measure() {
   if (S.view !== 'arena' || !chartEl || !chartEl.isConnected) return false;
@@ -619,7 +613,7 @@ function paint() {
     h('div.shell', { key: 'shell', inert: !!modal || staged() }, ready && [frame(), S.view === 'news' ? news() : arena(), S.scene === 'order' && orderPanel(), S.open === 'evolution' && evolution(), !S.scene && S.open !== 'seat' && toast()]),
     ready && joining() && plates(), ready && S.won && cry(WON, 'beside', `top:${chart.price[1] < 300 ? chart.price[1] + 60 : chart.price[1] - 230}px`),
     S.page && S.page !== 'arena' && welcome(),
-    modal && h('button.a.scrim.in', { key: 'scrim', leave: true, 'aria-label': tr('Close'), tabindex: -1, onclick: S.open === 'offline' ? null : dismiss }),
+    modal && h('button.a.scrim.in', { key: 'scrim', leave: true, 'aria-label': tr('Close'), tabindex: -1, onclick: () => dismiss() }),
     modal && modal());
   document.body.classList.toggle('still', S.scene === 'alone' && !S.awake);
   moveSun(); picture.look();
@@ -643,8 +637,9 @@ function accept(state) {
   if (S.page === 'arena') {
     announce(); readAhead();
     offlineFor = D.market_online || D.paused ? 0 : offlineFor + 1;
-    if (isOffline() && !S.open) { if (staged()) scene(''); S.open = 'offline'; }
-    else if (!offlineFor && S.open === 'offline') S.open = '';
+    if (isOffline() && !S.open) open('offline');
+    else if (!offlineFor && S.open === 'offline') stepBack();
+    else if (!offlineFor) S.way = S.way.filter((place) => place.open !== 'offline'); // under another question
     /* The position ended by itself, or a waiting order became one */
     if (S.scene === 'order' && S.ticket.held !== D.you.side) { if (S.ticket.held) back(); else S.ticket = ticketNow(); }
     if (D.is_bootstrapped && !D.live_orders_enabled && !accept.starting) { accept.starting = true; call('start_live_trading').then((s) => { accept.starting = false; accept(s); }); }
@@ -692,19 +687,28 @@ async function boot() {
 }
 
 /* Python asks before the window closes */
-window.promptShutdownSave = () => { if (D && S.page === 'arena') ask('exit'); else leave(true); };
+window.promptShutdownSave = () => { if (D && S.page === 'arena') open('exit'); else leave(true); };
 
 /* --- Keys, pointer, window size --------------------------------------------------------------------------------------- */
 
 window.addEventListener('keydown', (e) => {
+  const backward = e.key === 'Escape' || e.key === 'BrowserBack' || e.altKey && e.key === 'ArrowLeft';
+  if (backward) e.preventDefault();
+  if (backward && S.page === 'look') return goBack();
   if (S.page !== 'arena' || !D) return;
   if (staged()) { e.preventDefault(); return skip(); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return S.open === 'find' ? close() : open('find', { find: '' }); }
-  if (e.key === 'Escape') { if (S.open && S.open !== 'offline') { e.preventDefault(); dismiss(); } else if (S.side) set({ side: false }); else if (S.scene === 'alone') alone(false); else if (S.scene) back(); return; }
+  if (backward) return goBack();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return S.open === 'find' ? dismiss() : DIALOGS[S.open] || open('find', { find: '' }); }
   if (e.key === 'F11') { e.preventDefault(); call('toggle_fullscreen'); return; }
   if (e.ctrlKey || e.altKey || e.metaKey || DIALOGS[S.open] || e.target.closest('input') || (e.key === ' ' && e.target.closest('button'))) return;
-  const command = COMMANDS().find(([, key]) => key.toLowerCase() === (e.key === ' ' ? 'space' : e.key.toLowerCase()));
-  if (command) { e.preventDefault(); command[2](); }
+  const command = COMMANDS().find(([, , key]) => key.toLowerCase() === (e.key === ' ' ? 'space' : e.key.toLowerCase()));
+  if (command) { e.preventDefault(); command[3](); }
+});
+/* The buttons for back and forward of a mouse. The browser would leave the page with them. */
+for (const name of ['mousedown', 'mouseup']) window.addEventListener(name, (e) => {
+  if (e.button < 3) return;
+  e.preventDefault();
+  if (name === 'mouseup' && e.button === 3) { if (D && S.page === 'arena' && staged()) skip(); else goBack(); }
 });
 app.addEventListener('pointermove', (e) => {
   if (!D || S.page !== 'arena' || S.view !== 'arena' || !chart.ready || S.scene && S.scene !== 'order') return;
@@ -712,7 +716,8 @@ app.addEventListener('pointermove', (e) => {
   if ((bar && bar.t) !== (S.hover && S.hover.t)) set({ hover: bar || null });
 });
 window.addEventListener('pointermove', stir);
-window.addEventListener('click', (e) => { if (D && S.page === 'arena' && staged()) { e.stopPropagation(); skip(); } }, true);
+/* The second click of a double click that closed something was not meant for what lies below */
+window.addEventListener('click', (e) => { if (D && S.page === 'arena' && staged()) { e.stopPropagation(); skip(); } else if (e.detail > 1 && performance.now() - left < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
 app.addEventListener('pointerleave', () => { if (S.hover) set({ hover: null }); });
 window.addEventListener('resize', draw);
 narrow.addEventListener('change', draw);

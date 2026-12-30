@@ -30,7 +30,7 @@ def test_legal_and_license_files_present():
 def test_windows_api_key_dpapi_encryption_and_data_deletion(tmp_path):
     assert DPAPI_PREFIX == "dpapi:v1:"
     cm = ConfigManager(data_dir=tmp_path / "data")
-    assert cm.get_preload_intel_articles() is False
+    assert cm.loads_articles_ahead() is True  # since 4.2; the privacy policy says so, and Settings switches it off
     cm.set_gemini_api_key("AIzaSyDpapiComplianceTest99")
 
     raw = json.loads((tmp_path / "data" / "system_config.json").read_text(encoding="utf-8"))

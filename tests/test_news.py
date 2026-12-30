@@ -11,10 +11,10 @@ from src import paths
 from src.arena.order import OrderSide
 from src.competitors.signals import Setup
 from src.data.live_engine import LiveArenaEngine
-from src.intelligence import ingestion, macro_commander, stories
+from src.intelligence import ingestion, macro_commander
 from src.intelligence.ingestion import FEED_REGISTRY, NewsCollector, clean_text, parse_feed, parse_polymarket, parse_stocktwits, parse_time
 from src.intelligence.macro_commander import BOTH, LONG, NOTHING, SHORT, MacroCommander, weigh
-from src.intelligence.stories import Story, is_english, read_by_rules, read_with_gemini, write_article
+from src.intelligence.stories import Story, is_english, read_by_rules, read_with_gemini, speaks, write_article
 from trading_helpers import setup_for
 
 BUY, SELL = OrderSide.BUY, OrderSide.SELL
@@ -51,7 +51,7 @@ def story(title="Ether rallies on record inflows", minutes=5.0, sentiment=0.6, u
 
 def commander(*found, answers=(), online=True, now=None) -> MacroCommander:
     """One whose stories have been read already. judge() lets it think about them."""
-    c = MacroCommander(Gemini(*answers, online=online), SimpleNamespace(fetch=lambda stopped: [], pick=lambda s, n: s[:n], done=lambda s: None))
+    c = MacroCommander(Gemini(*answers, online=online), SimpleNamespace(fetch=lambda stopped: [], pick=lambda s, n: s[:n], done=lambda s: None, material=lambda s: s.snippet))
     c.stories = list(found)
     return c
 
@@ -118,6 +118,44 @@ def test_a_forum_is_one_story():
     found, = parse_stocktwits(json.dumps({"messages": [{"body": " "}, *messages]}), {**FEED, "name": "Stocktwits"}, NOW)
     assert found.title == "Stocktwits: Message 0" and found.snippet.startswith("someone: Message 0\nsomeone [Bullish]: Message 1") and len(found.snippet) <= 1200
     assert NOW - found.ts == 1800.0 and parse_stocktwits('{"messages": []}', FEED, NOW) == []
+
+
+FACT = "The fund took in 1.2 billion dollars on Monday, the most since March, according to the issuer."
+
+
+def test_feeds_say_where_the_whole_story_stands():
+    whole = "".join(f"<p>{i} {FACT}</p>" for i in range(20))
+    rss_ = f"""<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item><title>T</title><link> https://example.com/a </link>
+        <description>Two words</description><content:encoded><![CDATA[{whole}]]></content:encoded></item><item><title>U</title><link>http://192.168.0.1/x</link></item></channel></rss>"""
+    first, second = parse_feed(rss_, FEED, NOW)
+    assert first.link == "https://example.com/a" and first.snippet == "Two words" and f"19 {FACT}" in first.body and (second.link, second.body) == ("", "")
+    entry, = parse_feed(ATOM.replace("<summary>", '<link rel="self" href="https://a.example/self"/><link rel="alternate" href="https://a.example/8k"/><summary>'), FEED, NOW)
+    assert entry.link == "https://a.example/8k"
+    bet, = parse_polymarket(json.dumps([{"title": "ETH in June", "slug": "eth-june", "description": "<p>Decided by a price.</p>", "markets": [
+        {"question": "Above 4,000?", "volume24hr": 5, "outcomes": '["Yes"]', "outcomePrices": '["0.2"]'}, {"question": "Above 5,000?", "volume24hr": 900, "outcomes": '["Yes"]', "outcomePrices": '["0.1"]'}]}]), FEED, NOW)
+    assert bet.link == "https://polymarket.com/event/eth-june" and bet.body == "Above 5,000?: Yes 10%, $900 in 24 hours\nAbove 4,000?: Yes 20%, $5 in 24 hours\nRules: Decided by a price."
+
+
+def test_the_page_of_a_story_is_read_once_and_only_when_the_feed_did_not_send_the_text(monkeypatch):
+    monkeypatch.delenv(paths.OFFLINE_ENV)
+    opened, page = [], "\n".join(f"{i} {FACT}" for i in range(20))
+
+    def read(link, agent):
+        opened.append(link)
+        if "broken" in link:
+            raise ingestion.requests.ConnectionError
+        return page
+
+    monkeypatch.setattr(ingestion, "read_page", read)
+    make = lambda link, body="", domain="crypto": Story("S", domain, "T", NOW, "Two words", link=link, body=body)  # noqa: E731
+    short = make("https://example.com/a")
+    assert NewsCollector.material(short) == page == NewsCollector.material(short) and len(opened) == 1
+    assert NewsCollector.material(make("https://example.com/b", page + "!")) == page + "!" and len(opened) == 1
+    for other in (make("https://example.com/broken"), make(""), make("https://example.com/c", domain="corporate"), make("https://example.com/d", domain="prediction")):
+        assert NewsCollector.material(other) == "Two words"
+    assert opened[1:] == ["https://example.com/broken"]
+    monkeypatch.setenv(paths.OFFLINE_ENV, "1")
+    assert NewsCollector.material(make("https://example.com/e")) == "Two words" and len(opened) == 2
 
 
 def test_the_list_of_feeds_is_sound():
@@ -251,12 +289,30 @@ def test_gemini_reads_several_stories_with_one_question():
     ]})
     assert [s.title for s in read_with_gemini(client, given)] == ["以太坊上漲", "Second"]
     assert (given[0].told, given[0].urgency, given[0].sentiment) == ({"en": ("Ether rises", "It went up.")}, 8, 0.46) and (given[1].urgency, given[1].sentiment) == (10, 0.0)
-    assert len(client.asked) == 1 and "4. [Outlet | crypto] Title: Fourth | Snippet: " in client.asked[0] and "s" * 221 not in client.asked[0]
+    assert len(client.asked) == 1 and "4. [Outlet | crypto] Title: Fourth | Snippet: " in client.asked[0] and "s" * 451 not in client.asked[0]
 
 
 @pytest.mark.parametrize("answer", [None, {}, {"events": None}, {"events": {"index": 1}}, {"events": [[]]}])
 def test_a_useless_answer_reads_nothing(answer):
     assert read_with_gemini(Gemini(answer), [story()]) == []
+
+
+def test_stories_are_there_before_gemini_has_read_them():
+    found, early = [Story("Outlet", "crypto", t, time.time() - i) for i, t in enumerate(("Ether funds take in money", "Never read", "Read later on"))], []
+    client = Gemini()
+    c = MacroCommander(client, SimpleNamespace(fetch=lambda stopped: found, pick=NewsCollector.pick, done=lambda s: early.append([x.title for x in s])))
+
+    def ask(system, question, max_tokens, timeout=60.0):
+        early.append([e["headline"] for e in c.shown_events()])
+        if len(early) > 1:
+            return None
+        found[2].draft_language = "en"  # the user has opened it meanwhile
+        return {"events": [{"index": 1, "urgency_score": 7, "sentiment_score": 0.8, "headline": "Money flows in", "summary": "For the fifth day."}]}
+
+    client.ask = ask
+    c.refresh(lambda: False)
+    assert early[:2] == [["Ether funds take in money", "Never read", "Read later on"], ["Ether funds take in money"]]  # what nobody could read is offered again
+    assert [(e["headline"], e["urgency"]) for e in c.shown_events()] == [("Money flows in", 7), ("Read later on", 5)]
 
 
 def test_without_an_answer_the_rules_read():
@@ -361,7 +417,7 @@ def test_a_claim_the_news_carry_is_followed():
     c = commander(*two(0.6))
     assert judge(c, LONG) == LONG
     assert c.allows(BUY) and not c.allows(SELL) and not c.allows(SELL)
-    assert c.direction() == {"bias": LONG, "risk_multiplier": 1.4, "confidence": 0.9, "blocked_today": 2}
+    assert c.direction().items() >= {"bias": LONG, "risk_multiplier": 1.4, "confidence": 0.9, "blocked_today": 2}.items()
     assert judge(commander(*two(-0.6)), SHORT) == SHORT
 
 
@@ -378,6 +434,14 @@ def test_a_claim_the_news_do_not_carry_changes_nothing(found, bias, confidence):
     c = commander(*found)
     assert judge(c, bias, confidence=confidence) == BOTH and c.allows(BUY) and c.allows(SELL)
     assert c.news_sizing_multiplier(1.0, BUY) <= 1.0  # and no trade gets larger
+
+
+def test_the_page_hears_which_stories_weigh_how_much():
+    heavy, light, old = story("Ether funds report record inflows", urgency=9), story("Bank opens a desk", sentiment=-0.2, urgency=3, tier=3), story("Old news", minutes=90)
+    told = commander(old, light, heavy).direction()
+    assert [s["id"] for s in told["shares"]] == [heavy.id, light.id] and sum(s["share"] for s in told["shares"]) == pytest.approx(1.0, abs=0.01)
+    assert (told["lean"], told["urgency"]) == tuple(round(v, n) for v, n in zip(weigh([heavy, light], time.time()), (2, 1))) and told["shares"][0]["share"] > 0.7
+    assert commander(old).direction().items() >= {"lean": 0.0, "urgency": 0.0, "shares": []}.items()
 
 
 def test_a_black_swan_stops_every_entry():
@@ -493,7 +557,7 @@ def test_an_article_is_written_once_and_kept():
         r.join(5)
     c.client.online = False
     assert c.get_event_article(s.id) == {"ok": True, "article": ("word " * 60).strip()} and len(c.client.asked) == 1
-    assert c.get_event_article_progress(s.id) == {"ok": True, "progress": 10 + 85 * 3200 // stories.ARTICLE_LENGTH["en"], "text": "Half of " * 400}  # what there was meanwhile
+    assert c.get_event_article_progress(s.id) == {"ok": True, "progress": 95, "text": "Half of " * 400}  # what there was meanwhile
 
 
 def test_an_article_is_written_in_the_language_of_the_page():
@@ -524,8 +588,34 @@ def test_an_article_is_made_only_of_what_is_known():
     s = story()
     s.snippet = "The words of the source."
     client = Gemini("word " * 60)
-    assert write_article(client, s, "en", lambda *_: None)
+    assert write_article(client, s, "en", "", "", lambda *_: None)
     assert all(part in client.asked[0] for part in (s.source, s.title, *s.told["en"], s.snippet)) and "Never invent" in client.orders[0] and "LANGUAGE" not in client.orders[0]
+    assert "MARKET" not in client.asked[0] and "write no section" in client.orders[0]
+
+
+def test_an_article_is_written_from_the_whole_story_and_the_market():
+    s = story()
+    c = commander(s, answers=["word " * 60])
+    c.collector.material, c.market = lambda _: f"{FACT} " * 30, lambda since: f"ETH/USD is at 1,550.00 ({since == s.ts})."
+    assert c.get_event_article(s.id)["ok"] and c.client.asked[0].startswith("MARKET: ETH/USD is at 1,550.00 (True).")
+    assert "1.2 billion" in c.client.asked[0] and "two to four sections" in c.client.orders[0]
+
+
+def test_an_article_in_the_wrong_language_is_translated_and_not_shown_before():
+    english, chinese = "> [DOWN WEAK] Money leaves the funds.\n\n- **1.55 billion** dollars left in December.\n- Bitcoin holds 40,800.", "> [DOWN WEAK] 資金流出基金。\n\n- 十二月流出 **15.5 億**美元。\n- 比特幣守住 40,800。"
+    assert speaks(chinese, "zh-Hant") and speaks(english, "en") and not speaks(english, "zh-Hant") and not speaks(chinese, "en")
+    assert not speaks(english.split("\n")[0] + "\n" + chinese.split("\n", 1)[1], "zh-Hant") and speaks("> [DOWN", "zh-Hant")
+    client, seen = Gemini(english, chinese, english, english), []
+    assert write_article(client, story(), "zh-Hant", "", "", lambda text, _: seen.append(text)) == chinese
+    assert set(seen) == {""} and "Translate" in client.orders[1] and client.asked[0].endswith("不要稱「故事」。")
+    assert write_article(client, story(), "zh-Hant", "", "", lambda *_: None) == ""  # one that cannot be had in the right language is none
+
+
+def test_talk_in_a_forum_never_moves_much():
+    posts = "a [Bearish]: down\n" * 4 + "b [Bullish]: up"
+    client = Gemini("> [DOWN STRONG] Most posts are bearish, and one names 1,400 as its target.")
+    assert write_article(client, Story("S", "forum", "Posts", NOW, posts), "en", posts, "", lambda *_: None).startswith("> [DOWN WEAK] Most posts")
+    assert "5 posts by 2 people" in client.asked[0] and '"> [DOWN WEAK] "' in client.orders[0]
 
 
 def test_the_news_are_asked_for_less_often_without_requests():

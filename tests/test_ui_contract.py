@@ -15,15 +15,15 @@ from src.intelligence.ingestion import FEED_REGISTRY
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "src/gui/assets"
-PAGE = {name: (ASSETS / name).read_text(encoding="utf-8") for name in ("index.html", "glass.css", "app.css", "words.js", "glass.js", "picture.js", "chart.js", "daylight.js", "trade.js", "app.js")}
+PAGE = {name: (ASSETS / name).read_text(encoding="utf-8") for name in ("index.html", "glass.css", "app.css", "words.js", "glass.js", "picture.js", "chart.js", "daylight.js", "trade.js", "news.js", "app.js")}
 SETUP = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "installer/window").glob("setup.*") if p.suffix != ".jpg"}
 SCRIPTS = {name: text for name, text in {**PAGE, **SETUP}.items() if name.endswith(".js")}
-APP = PAGE["trade.js"] + PAGE["app.js"]
+APP = PAGE["trade.js"] + PAGE["news.js"] + PAGE["app.js"]
 
 
 def test_page_calls_only_what_the_bridge_offers():
     """And with a number of arguments that the method takes."""
-    called = set(re.findall(r"call\('(\w+)'", APP)) | set(re.findall(r"trade\('(\w+)'", APP))
+    called = set(re.findall(r"(?:call|aboutKey)\('(\w+)'", APP)) | set(re.findall(r"trade\('(\w+)'", APP))
     offered = {name: f for name, f in inspect.getmembers(_ArenaBridgeApi, inspect.isfunction) if not name.startswith("_")}
     assert len(called) > 20
     assert called <= set(offered)
@@ -50,13 +50,13 @@ def test_page_loads_nothing_from_the_internet():
 def test_page_is_small_and_written_in_english():
     page = _build_html_template()
     assert page.count("url(data:font/woff2;base64,") == 1 and ".woff2)" not in page  # the font is part of the page
-    assert len(page.encode("utf-8")) < 375_000  # no picture and no library slips in
+    assert len(page.encode("utf-8")) < 410_000  # no picture and no library slips in
     for name, text in {**PAGE, **SETUP}.items():  # other languages are only in the table of words
         assert name == "words.js" or not re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", text), name
 
 
 @pytest.mark.parametrize("scripts, styles", [
-    (("glass.js", "trade.js", "app.js"), ("glass.css", "app.css")),
+    (("glass.js", "trade.js", "news.js", "app.js"), ("glass.css", "app.css")),
     (("glass.js", "setup.js"), ("glass.css", "setup.css")),
 ])
 def test_every_class_in_use_is_styled(scripts, styles):
@@ -84,7 +84,7 @@ def test_styles_stay_light():
 
 def test_no_two_scripts_define_the_same_name():
     """All scripts share one scope, so a second function of the same name would replace the first."""
-    for scripts in (("words.js", "glass.js", "picture.js", "chart.js", "daylight.js", "trade.js", "app.js"), ("words.js", "glass.js", "picture.js", "setup.js")):
+    for scripts in (("words.js", "glass.js", "picture.js", "chart.js", "daylight.js", "trade.js", "news.js", "app.js"), ("words.js", "glass.js", "picture.js", "setup.js")):
         names = [n for s in scripts for n in re.findall(r"^(?:async )?(?:const|let|function) (\w+)", SCRIPTS[s], re.M)]
         assert len(names) == len(set(names)), {n for n in names if names.count(n) > 1}
 
@@ -148,7 +148,7 @@ def literals(text: str) -> set[str]:
 def test_everything_the_page_says_is_in_the_table():
     """tr() is given English. What it is given by name instead of as a text is checked in the browser, where a missing line is an error."""
     said = set()
-    for script in ("chart.js", "trade.js", "app.js", "setup.js"):
+    for script in ("chart.js", "trade.js", "news.js", "app.js", "setup.js"):
         text = SCRIPTS[script]
         for start in (m.end() for m in re.finditer(r"\btr\(", text)):
             depth, end = 1, start

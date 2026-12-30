@@ -6,7 +6,7 @@ rules it is asked to follow are checked here. Without a key the news are shown, 
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Collection, Dict, List, Optional, Tuple
 import logging
 import math
 import threading
@@ -23,6 +23,7 @@ BOTH, LONG, SHORT, NOTHING = "BIDIRECTIONAL", "LONG_ONLY", "SHORT_ONLY", "HOLD_C
 WAY = {LONG: 1, SHORT: -1}
 
 KEPT_STORIES, SHOWN_STORIES = 60, 25
+NEWEST = 15  # stories Gemini judges the direction by
 READ_BY_GEMINI, READ_BY_RULES = 8, 15  # stories at a time
 RETOLD_FIRST = 8  # of the stories that are read again in another language: those that are seen without scrolling
 SLOW_NEWS_SEC = 900.0  # between two looks at the news while Gemini has no requests left
@@ -70,9 +71,9 @@ def _same_story(a: Story, b: Story) -> bool:
     return bool(one and two) and len(one & two) / len(one | two) >= 0.6
 
 
-def weigh(stories: List[Story], now: float) -> Tuple[float, float, float]:
-    """The lean of the past hour's news from -1 to 1, their urgency from 1 to 10, and how many fresh stories that
-    is. One story carried by several outlets has one vote, that of its heaviest version."""
+def votes(stories: List[Story], now: float) -> List[Tuple[float, float, Story]]:
+    """The news of the past hour with their weight and how fresh they are, the freshest first. One story carried by
+    several outlets has one vote, that of its heaviest version."""
     scored = []
     for s in stories:
         age = max(0.0, now - s.ts) / 60.0
@@ -83,7 +84,12 @@ def weigh(stories: List[Story], now: float) -> Tuple[float, float, float]:
     for item in sorted(scored, key=lambda item: -item[0]):
         if not any(_same_story(item[2], other[2]) for other in kept):
             kept.append(item)
-    kept = sorted(kept, key=lambda item: -item[1])[:FRESHEST]
+    return sorted(kept, key=lambda item: -item[1])[:FRESHEST]
+
+
+def weigh(stories: List[Story], now: float) -> Tuple[float, float, float]:
+    """The lean of the past hour's news from -1 to 1, their urgency from 1 to 10, and how many fresh stories that is."""
+    kept = votes(stories, now)
     total = sum(weight for weight, _, _ in kept)
     if total <= 0.0:
         return 0.0, 0.0, 0.0
@@ -101,6 +107,7 @@ class MacroCommander:
         self.lock = threading.RLock()
         self._retelling = threading.Lock()
         self.language = "en"
+        self.market: Callable[[float], str] = lambda since: ""  # how prices stand and what they did since then, in words
         self.stories: List[Story] = []  # the newest first
         self._shown: List[Dict[str, Any]] = []
         self._judged: Tuple[str, ...] = ()  # the stories the present direction was made of
@@ -112,6 +119,7 @@ class MacroCommander:
         self._call: Tuple[int, float] = (0, 0.0)  # which way it points, and the price then
         self._rejected: Tuple[int, float] = (0, 0.0)  # the last one the market did not follow, and when
         self._blocked: Tuple[date, int] = (date.today(), 0)
+        self._weighed: Tuple[Any, int, Dict[str, Any]] = (None, 0, {})  # the news as they weigh this minute
 
     # --- Looking at the news -----------------------------------------------------------------------
 
@@ -121,22 +129,29 @@ class MacroCommander:
         found = self.collector.fetch(stopped)
         if stopped():
             return
-        read: List[Story] = []
-        if online and found:
-            read = read_with_gemini(self.client, self.collector.pick(found, READ_BY_GEMINI), self.language)
+        offered = self.collector.pick(found, READ_BY_GEMINI) if online else []
+        if offered:  # reading takes Gemini a while: until then they are there in the words of their source
+            self._take_in(offered)
+        read = read_with_gemini(self.client, offered, self.language) if offered else []
         if not read:
             read = [s for s in self.collector.pick([s for s in found if is_english(s.title)], READ_BY_RULES) if read_by_rules(s)]
         self.collector.done(read)
-        with self.lock:
-            known = {s.key for s in self.stories}
-            fresh = [s for s in read if s.key not in known]
-            self.stories = sorted([*fresh, *self.stories], key=lambda s: -s.ts)[:KEPT_STORIES]
-            self._show()
-            evidence, now = list(self.stories), time.time()
-        logger.info("News: %d found, %d read", len(found), len(fresh))
+        # What nobody could read is offered again. Until then it goes, unless the user has opened it.
+        unread = {id(s) for s in offered if not s.draft_language} - {id(s) for s in read}
+        evidence, now = self._take_in(read, unread), time.time()
+        logger.info("News: %d found, %d read", len(found), len(read))
         if online and not stopped():
             self._judge(evidence, now)
             self.retell(stopped)
+
+    def _take_in(self, stories: List[Story], without: Collection[int] = ()) -> List[Story]:
+        """Adds what is new to the stories, and takes out those that are named by their id(). Returns all of them."""
+        with self.lock:
+            kept = [s for s in self.stories if id(s) not in without]
+            known = {s.key for s in kept}
+            self.stories = sorted([*(s for s in stories if s.key not in known), *kept], key=lambda s: -s.ts)[:KEPT_STORIES]
+            self._show()
+            return self.stories
 
     def run_digest_sync(self, stopped: threading.Event) -> None:
         self.refresh(stopped.is_set)
@@ -179,10 +194,10 @@ class MacroCommander:
     def _judge(self, evidence: List[Story], now: float) -> None:
         """Asks Gemini for the direction, once for each new state of the news."""
         lean, urgency, coverage = weigh(evidence, now)
-        newest = tuple(s.id for s in evidence[:15])
+        newest = tuple(s.id for s in evidence[:NEWEST])
         if not newest or newest == self._judged:
             return
-        items = "\n".join(f"- [{s.source} | Urg {s.urgency}/10 | Sent {s.sentiment:+.2f}] {s.words(self.language)[1]}" for s in evidence[:15])
+        items = "\n".join(f"- [{s.source} | Urg {s.urgency}/10 | Sent {s.sentiment:+.2f}] {s.words(self.language)[1]}" for s in evidence[:NEWEST])
         answer = self.client.ask(
             _JUDGE,
             f"Analyze this live intelligence digest and declare the direction:\n\n{items}\n\n"
@@ -289,8 +304,8 @@ class MacroCommander:
             if language not in story.articles:
                 if not self.client.online:
                     return {"ok": False, "reason": "AI offline"}
-                grow("", 5)
-                article = write_article(self.client, story, language, grow)
+                grow("", 0)
+                article = write_article(self.client, story, language, self.collector.material(story), self.market(story.ts), grow)
                 if article:
                     story.articles[language] = article
             if language in story.articles:
@@ -305,12 +320,18 @@ class MacroCommander:
         story = self._story(story_id)
         mine = story is not None and story.draft_language == self.language
         return {"ok": story is not None, "progress": story.progress if mine else 0, "text": story.draft if mine else ""}
+
+    def link_of(self, story_id: str) -> str:
+        """The page of a story, "" when there is none."""
+        story = self._story(story_id)
+        return story.link if story is not None else ""
+
     # --- For the page ---------------------------------------------------------------------------------------------
 
     def _show(self) -> None:
         """Builds the list for the page anew. The old one is left as it is: the page may be reading it."""
         self._shown = [
-            {"id": s.id, "ts": s.ts, "source": s.source, "domain": s.domain, **dict(zip(("headline", "summary"), s.words(self.language))), "urgency": s.urgency, "sentiment": s.sentiment, "actions": s.actions}
+            {"id": s.id, "ts": s.ts, "source": s.source, "domain": s.domain, **dict(zip(("headline", "summary"), s.words(self.language))), "urgency": s.urgency, "sentiment": s.sentiment, "actions": s.actions, "has_page": bool(s.link)}
             for s in self.stories[:SHOWN_STORIES]
         ]
 
@@ -320,7 +341,18 @@ class MacroCommander:
     def direction(self) -> Dict[str, Any]:
         with self.lock:
             self._expire()
-            return {"bias": self.bias, "risk_multiplier": round(self.risk_multiplier, 2), "confidence": round(self.confidence, 2), "blocked_today": self.blocked_today}
+            return {"bias": self.bias, "risk_multiplier": round(self.risk_multiplier, 2), "confidence": round(self.confidence, 2), "blocked_today": self.blocked_today, **self._weight()}
+
+    def _weight(self) -> Dict[str, Any]:
+        """What the news of the last hour say together, and which of them weigh how much, the heaviest first. They lose
+        weight slowly, so once a minute is enough."""
+        now = time.time()
+        if self._weighed[0] is not self._shown or self._weighed[1] != int(now // 60):
+            (lean, urgency, _), counted = weigh(self.stories, now), sorted(votes(self.stories, now), key=lambda vote: -vote[0])
+            total = sum(weight for weight, _, _ in counted)
+            shares = [{"id": s.id, "share": round(weight / total, 3)} for weight, _, s in counted]
+            self._weighed = (self._shown, int(now // 60), {"lean": round(lean, 2), "urgency": round(urgency, 1), "shares": shares})
+        return self._weighed[2]
 
     def ai_status(self) -> Dict[str, Any]:
         client = self.client

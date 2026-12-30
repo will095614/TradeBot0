@@ -2,7 +2,8 @@
 
 Each model has its own free requests. While those of the chosen one are used up, the light one answers. Google
 is not asked again for what it has just refused: without that memory, one used-up quota once turned into
-103,000 rejected requests in four and a half hours.
+103,000 rejected requests in four and a half hours. And nobody waits for a model that is busy or says nothing
+while the other one could answer.
 """
 from __future__ import annotations
 
@@ -29,9 +30,11 @@ THINKING = {"gemini-4-hydrogen": "LOW", "gemini-helium": "LOW"}
 THINKING_ROOM = 8192
 TRIES = 5  # for one question, while Google is only busy
 # How long a model is left alone after a refusal. It doubles with every further one.
-PAUSE_SEC = {"quota": 900.0, "model": 900.0, "busy": 60.0}
+PAUSE_SEC = {"quota": 900.0, "model": 900.0, "busy": 60.0, "slow": 60.0}
 LONGEST_PAUSE_SEC = 3600.0
 LONG_DELAY_SEC = 60.0  # when Google wants a longer wait than this, the question is given up
+SHORT_DELAY_SEC = 2.5  # the same while somebody waits for an article, or another model is free
+QUIET_SEC = 25.0  # an article for which nothing comes for so long is left to the other model
 
 Progress = Callable[[str], None]
 
@@ -72,6 +75,11 @@ def refusal(status: int, body: Any, retry_after: Any = None) -> Refused:
     if status in (502, 503):
         return Refused("busy", status, _seconds(retry_after))
     return Refused("model" if status in (400, 404) else "other", status)
+
+
+def _says_nothing(error: requests.RequestException) -> bool:
+    """Whether Google was reached and only kept quiet. In the middle of an answer that looks like a lost connection."""
+    return isinstance(error, requests.Timeout) and not isinstance(error, requests.ConnectTimeout) or "Read timed out" in str(error)
 
 
 def _text(answer: Any) -> str:
@@ -166,6 +174,7 @@ class GeminiClient:
     # --- Talking to Google --------------------------------------------------------------------
 
     def _call(self, method: str, path: str, key: str, timeout: float, **more: Any) -> requests.Response:
+        """timeout: how long Google may say nothing at all."""
         if paths.offline() and self.base_url == BASE_URL:
             raise requests.ConnectionError("offline")
         response = requests.request(
@@ -201,18 +210,21 @@ class GeminiClient:
             return False, "Google cannot be reached. Check your connection"
         return True, ""
 
-    def go_online(self) -> bool:
-        """Finds out whether Gemini can be used now."""
+    def try_key(self) -> Tuple[bool, str]:
+        """Finds out whether Gemini can be used now, and remembers it. (True, "") or False and the reason for the user."""
         if not self.api_key or self._stopped.is_set():
             self.online = False
-            return False
+            return False, "This does not look like a key from Google"
         self.online, reason = self.check()
         if not self.online:
             self.trouble = "connection"
             logger.info("Gemini is not available: %s", reason)
         elif self.trouble == "connection":
             self.trouble = ""
-        return self.online
+        return self.online, reason
+
+    def go_online(self) -> bool:
+        return self.try_key()[0]
 
     def ask(self, system: str, question: str, max_tokens: int, timeout: float = 60.0) -> Optional[Dict[str, Any]]:
         """Asks for a JSON object. None when there is no usable answer."""
@@ -229,7 +241,7 @@ class GeminiClient:
 
     def _answer(self, system: str, question: str, max_tokens: int, timeout: float, on_progress: Optional[Progress]) -> Optional[str]:
         for model in self._models():
-            if self.api_key and self._admit(model, timeout):
+            if self.api_key and self._admit(model, QUIET_SEC if on_progress else timeout):
                 text = self._ask_model(model, system, question, max_tokens, timeout, on_progress)
                 if text or not self._pause_left(model):
                     return text
@@ -256,8 +268,10 @@ class GeminiClient:
                 text = self._stream(model, payload, timeout, on_progress) if on_progress else self._whole(model, payload, timeout)
             except Refused as no:
                 logger.info("Gemini: %s", no)
-                if no.kind == "busy" and no.delay <= LONG_DELAY_SEC and attempt < TRIES - 1:
-                    self._stopped.wait(no.delay or min(8.0, 0.5 * 2 ** attempt) * random.uniform(0.75, 1.25))
+                wait = no.delay or min(8.0, 0.5 * 2 ** attempt) * random.uniform(0.75, 1.25)
+                another = any(other != model and not self._pause_left(other) for other in self._models())
+                if no.kind == "busy" and wait <= (SHORT_DELAY_SEC if on_progress or another else LONG_DELAY_SEC) and attempt < TRIES - 1:
+                    self._stopped.wait(wait)
                     continue
                 self.failed += 1
                 if no.kind in PAUSE_SEC and (no.kind != "model" or model != LIGHT_GEMINI_MODEL):
@@ -269,6 +283,9 @@ class GeminiClient:
                 return None
             except requests.RequestException as e:
                 self.failed += 1
+                if _says_nothing(e):
+                    self._leave_alone(model, "slow", 0.0)
+                    return None
                 self.online, self.trouble = False, "connection"
                 logger.info("Gemini cannot be reached: %s", type(e).__name__)
                 return None
@@ -296,7 +313,7 @@ class GeminiClient:
     def _stream(self, model: str, payload: Dict[str, Any], timeout: float, on_progress: Progress) -> str:
         """The answer piece by piece. Each line "data: {...}" holds the next one."""
         text, end, last = "", time.monotonic() + timeout, {}
-        with self._call("POST", f"{model}:streamGenerateContent?alt=sse", self.api_key, timeout, json=payload, stream=True) as response:
+        with self._call("POST", f"{model}:streamGenerateContent?alt=sse", self.api_key, min(QUIET_SEC, timeout), json=payload, stream=True) as response:
             response.encoding = "utf-8"
             for line in response.iter_lines(decode_unicode=True):
                 if self._stopped.is_set() or time.monotonic() > end:

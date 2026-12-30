@@ -1,6 +1,6 @@
 # TradeBot0 Privacy Policy
 
-**Effective date:** 2026-12-28  
+**Effective date:** 2026-12-31  
 **Developer / Publisher:** will095614  
 **Repository & Contact:** https://github.com/will095614/TradeBot0 | https://github.com/will095614/TradeBot0/issues
 
@@ -12,23 +12,24 @@ Everything TradeBot0 creates during simulation is stored locally on your device:
 
 - **Windows:** `%APPDATA%\TradeBot0\` (settings, optional Gemini API key encrypted with Windows DPAPI, an SQLite database with your simulated trades, the evolution history, and the session to continue from, and rotating log files). Trade journals are saved only when you export one, in the folder you choose. Display choices such as the language, the background, and the length of the candles are part of the settings.
 - **Windows, window cache:** `%LOCALAPPDATA%\TradeBot0\` holds what Microsoft Edge WebView2, which draws the window, has compiled for your graphics card, so that the app opens smoothly. The window runs in private mode: cookies, browsing history, and typed text are never written there. Uninstalling removes this folder, and so does **Delete all local data** once the app closes.
-- **Android:** Private app storage (SQLite market/trade history database, strategy evolution history, rotating log files, and temporary exported files cleaned up after sharing/saving), your optional Gemini API key encrypted with Tink AES-256-GCM using Android Keystore, and minimal UI preferences in local WebView storage. Cloud backup (`allowBackup`) and WebView cookies are disabled so local data and keys are not synced to remote backups.
+- **Android:** the private storage of the app holds an SQLite database with your simulated trades, the evolution history, and the session to continue from, the settings, and your optional Gemini API key, encrypted with AES-256-GCM and a secret in the Android Keystore, where no app can read it. Trade journals are saved only when you export one, where you choose. Cloud backup and device transfer are switched off, and the app writes no log files.
 
-TradeBot0 does not read your contacts, location, photos, microphone, camera, or device advertising IDs, and it does not import settings or keys from other apps. On Windows, the automatic background works out sunrise and sunset on your PC, for the main city of the time zone set in Windows. It asks for no location and sends nothing.
+TradeBot0 does not read your contacts, location, photos, microphone, camera, or device advertising IDs, and it does not import settings or keys from other apps. The automatic background works out sunrise and sunset on your device, for the main city of its time zone. It asks for no location and sends nothing.
 
 ## 2. Optional Google Gemini API Key
 
 Entering a Google Gemini API key is optional. Without a key, AI news analysis stays on standby and the five technical strategies continue running locally.
 
 If you choose to enter a key:
-- Your key is stored locally only (DPAPI-encrypted on Windows; Android Keystore + Tink AES-256-GCM on Android) and is never sent to the TradeBot0 developer or written into repository files.
-- The app sends your key only to Google's Gemini API (`https://generativelanguage.googleapis.com`) in the `x-goog-api-key` HTTPS request header, together with public market news headlines and summaries for classification, regime analysis, and writing about them in the language you chose. Before a key is saved, Google is asked whether it works. On the first start on Windows this happens as soon as you paste a text that looks like a Google key; anything else is only sent when you press **Check and save**.
+- Your key is stored locally only (encrypted with DPAPI on Windows, and with AES-256-GCM and the Android Keystore on Android) and is never sent to the TradeBot0 developer or written into repository files.
+- The app sends your key only to Google's Gemini API (`https://generativelanguage.googleapis.com`) in the `x-goog-api-key` HTTPS request header, together with public market news (headlines, summaries, the text of an article, and public forum posts with the user names of their authors) and the current ETH price, for classification, regime analysis, and writing about them in the language you chose. Before a key is saved, Google is asked whether it works. This happens only when you press **Test**.
+- The app looks at what you have copied only when you press **Paste** next to the key, and takes over only what can be a key.
 - TradeBot0 does **not** send your local balances, simulated trades, or personal information to Gemini.
 - Requests sent to Google Gemini are governed by Google's Gemini API Terms of Service and Privacy Policy.
 
 ## 3. Public Network Requests
 
-To display live ETH/USD prices, fetch public market news, and, on Android, check for app updates, TradeBot0 makes direct HTTPS / WebSocket requests from your device to public third-party services:
+To display live ETH/USD prices and fetch public market news, TradeBot0 makes direct HTTPS / WebSocket requests from your device to public third-party services:
 
 - **Market quotes & historical OHLCV bars:**
   - Binance (`wss://stream.binance.com:9443/ws/...`, `wss://stream.binance.com:443/ws/...`, `https://api.binance.com/api/v3/ticker/24hr`, and `https://api.binance.com/api/v3/klines`)
@@ -54,17 +55,18 @@ To display live ETH/USD prices, fetch public market news, and, on Android, check
   - Tom's Hardware (`https://www.tomshardware.com/feeds/all`)
   - DigiTimes (`https://www.digitimes.com/rss/daily.xml`)
   - TechNews (`https://technews.tw/feed/`)
-- **Update checks (Android) & links:**
-  - GitHub Releases (`https://github.com/will095614/TradeBot0/releases/latest/download/android-manifest.json` and `.apk` download when checking/updating on Android). The Windows app does not check for updates
-  - Google AI Studio (`https://aistudio.google.com/apikey`) and the issue page of TradeBot0 (`https://github.com/will095614/TradeBot0/issues`), opened in your browser only when you press their buttons
+- **The page of a story:** with a Gemini key, the app opens the page of a story at its publisher when you read the story, and, while **Load articles ahead of time** is on, that of the five newest ones as soon as you open the news. It is on at first; you can turn it off under **Settings → Gemini**. The app reads only the text, without cookies and without running scripts. The publisher sees your IP address, as with any visit.
+- **Links:** Google AI Studio (`https://aistudio.google.com/apikey`), the issue page of TradeBot0 (`https://github.com/will095614/TradeBot0/issues`), and the page of a story, opened in your browser only when you press their buttons.
+
+Neither app checks for updates. In the background the Android app asks for nothing. Versions of the Android app before 3.0.0 checked GitHub Releases (`https://github.com/will095614/TradeBot0/releases/latest/download/android-manifest.json`) for updates and read the news of TrendForce.
 
 Like any direct internet connection, those third-party servers receive your IP address and standard HTTP headers. TradeBot0 does not operate any proxy, cloud backend, or tracking server of its own.
 
 ## 4. Deleting Your Data
 
 You are in full control of your local data:
-- **Remove your API key:** Open **Settings** in the app (on Windows: **Data and legal**) and remove the API key. It is deleted from storage and memory immediately.
-- **Delete all local data:** In the same place, delete all local data to wipe your API key, simulation history, databases, logs, and saved UI preferences. A trade journal you exported to a folder of your own stays there.
+- **Remove your API key:** Open **Settings → Gemini** and press **Remove**. It is deleted from storage and memory immediately.
+- **Delete all local data:** Under **Settings → Data and legal**, delete all local data to wipe your API key, simulation history, database, logs, and settings. A trade journal you exported to a folder of your own stays there.
 - **OS-level removal:** On Windows, choose to delete saved data during uninstall (or delete `%APPDATA%\TradeBot0\`). On Android, use **Settings → Apps → TradeBot0 → Storage → Clear Storage** or uninstall the app.
 
 ## 5. Changes & Contact

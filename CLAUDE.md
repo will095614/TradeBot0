@@ -35,11 +35,13 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   session (`session_codec.py`), backtest (`timemachine.py`)
 - `src/arena/`: exchange, accounts, risk, the user's seat (`manual_seat.py`), ranking, evolution
 - `src/competitors/`: `bots.py` (names and sizes of the five), `base.py` (orders and stops), `signals.py` (when they trade)
-- `src/intelligence/`: news feeds (`ingestion.py`), how stories are read (`stories.py`), what they mean for trading
+- `src/intelligence/`: news feeds (`ingestion.py`), the text of a story's page (`material.py`), how stories are read and
+  written about (`stories.py`), what they mean for trading
   (`macro_commander.py`), Gemini client, `config_manager.py` (settings and API key)
 - `src/gui/dashboard.py`: window plus `_ArenaBridgeApi`, every method JavaScript can call
 - `src/gui/view_model.py`: everything the page is told, once per second
-- `src/gui/assets/`: `app.js` (the page), `trade.js` (joining the bots, the order, how a trade is staged),
+- `src/gui/assets/`: `app.js` (the page), `trade.js` (joining the bots, the order, how a trade is staged), `news.js` (the
+  news page: articles, the direction, Gemini),
   `app.css`, `chart.js`, `daylight.js` (where the sun stands, for the
   background that follows it: only from the time zone, never a location); shared with the setup window: `words.js`
   (every text in three languages), `glass.js` and `glass.css` (elements, motion, controls), `picture.js` (sky, chart
@@ -78,6 +80,13 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   covers another. `tests/test_ui_browser.py` moves every one of them to both ends.
 - Glass bends what is behind its rim, as real glass does: `bent()` in `picture.js` for panes, and the
   same in `glass.js` for sheets and for a thumb while it is held.
+- Closing anything leads back to where it was opened, with its tab, filter and scroll place as they were: by its button, a
+  click beside it, Esc, or the back button of a mouse (`goBack()`). `S.way` in `app.js` holds the places the user came
+  through. Open something with `open()` or `onward()`, never by setting `S.open`, or it has no way back; only the rail
+  (`visit()`) starts afresh. `tests/test_ui_browser.py` takes every way of three steps and asks for the way back.
+- No box jumps because a text needs another line: keep the room (`oneOf()`, a minimum height) or let it grow (`grows`).
+- A key is tested only when the user presses Test, and the first start goes on only when they press Next. Nothing advances
+  by itself. An icon without words has a `tip`: its name and its key, shown next to it. No `title` attributes.
 - `S.scene` (see `trade.js`) says what has the window to itself: the chart after the eye button, the clash when the
   user joins the bots, the order next to a larger chart. Every other part goes out over the nearest side of
   the window and comes back from there. A new part of the arena needs its own `away`, or it stays in the way.
@@ -87,9 +96,13 @@ temp folder and `TRADEBOT0_OFFLINE=1` (see `src/paths.py`). The tests do both by
   the card grows into the order and the chart glides over, nothing else is thrown out of the window (`grow()`).
 - The controls of the chart (length of the candles, scale) stay with it: next to an order they stand at the foot of the
   window. The scale there has a setting of its own (`fit_ticket`).
-- An article opens line by line while Gemini writes it (`unroll` in `app.js`), and never appears all at once.
-- The card of the user is blurred, with Join in its middle, as long as `locked()` in `trade.js` says so: not
-  competing and nothing open. Closing without saving takes the joining back (`take_back_joining` in `dashboard.py`).
+- An article opens line by line while Gemini writes it (`unroll` in `news.js`), and never appears all at once. It has to be easy
+  to read and must say something: what it means for ETH, facts with figures, headings that state the finding. The layout
+  Gemini is asked for (`_WRITE` in `stories.py`) is what `piecesOf()` in `news.js` reads; the Android app has the same.
+- Pages of stories are untrusted: `material.py` takes only their words, opens only public https addresses, and must stay fast
+  on broken pages (the HTML parser of Python takes hours for some).
+- The card of the user is blurred, with Join in its middle, until they join for the first time (`locked()` in `trade.js`). From
+  then on the tick on it only decides whether they are ranked, and never turns into Join again. Closing without saving takes the joining back (`take_back_joining` in `dashboard.py`).
 - A card is one button: pressed anywhere it unfolds into its details and folds back when they close (`become()` in
   `glass.js`). Its rim lights up for a moment only; no card stays lit.
 - Most users have a full HD screen (1920x1080). The page gets 1920x1009 of it, or 1536x793 and 1280x649 at 125 and 150% in

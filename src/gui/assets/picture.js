@@ -99,17 +99,6 @@ const picture = (() => {
       float after = tilt / sqrt(2.25 + 1.25 * tilt * tilt);
       return (rise + .5) * lens.z * (tilt - after) / (1. + tilt * after);
     }
-    /* What is seen through the rim. Near the edge a wide stretch of the scene is squeezed into every pixel.
-     * All of it is mixed, a quarter at a time, or it would show as hard lines and steps. Red is bent a
-     * little less than blue. */
-    vec3 through(vec2 uv, vec2 out_, float depth, float bezel) {
-      float part = .25 / sharp, from = bent(depth - 2. * part, bezel); vec3 sum = vec3(0);
-      for (int i = -1; i < 3; i++) {
-        float to = bent(depth + float(i) * part, bezel), coarser = log2(max(1., abs(from - to) * sharp)); vec2 push = out_ * (from + to) * .5 * vec2(1, -1) / size;
-        sum += vec3(textureLod(scene, uv - push * .985, coarser).r, textureLod(scene, uv - push, coarser).g, textureLod(scene, uv - push * 1.015, coarser).b); from = to;
-      }
-      return sum / 4.;
-    }
     /* One step of the scene's mip chain, smoothed so that its coarse pixels cannot be seen */
     vec3 coarse(vec2 uv, float step_) {
       vec2 n = vec2(textureSize(scene, int(step_))), p = uv * n - .5, f = fract(p); p -= f;
@@ -117,6 +106,13 @@ const picture = (() => {
       vec2 x = (p - .5 + b / l) / n, y = (p + 1.5 + d / r) / n;
       return (l.y * (l.x * textureLod(scene, x, step_).rgb + r.x * textureLod(scene, vec2(y.x, x.y), step_).rgb)
         + r.y * (l.x * textureLod(scene, vec2(x.x, y.y), step_).rgb + r.x * textureLod(scene, y, step_).rgb)) / 36.;
+    }
+    /* The scene as frosted glass shows it. step_ may lie between two steps. */
+    vec3 frosted(vec2 uv, float step_) { float whole = floor(step_); return mix(coarse(uv, whole), coarse(uv, whole + 1.), step_ - whole); }
+    /* Nearly the same with half the work, good enough where the glass bends */
+    vec3 soft(vec2 uv, float step_) {
+      vec2 t = .5 * exp2(step_) / (size * sharp), u = vec2(t.x, -t.y);
+      return (textureLod(scene, uv + t, step_).rgb + textureLod(scene, uv - t, step_).rgb + textureLod(scene, uv + u, step_).rgb + textureLod(scene, uv - u, step_).rgb) * .25;
     }
     float under(vec2 p, vec2 h, float r, float soft) { return 1. - smoothstep(-soft, soft, outside(p, h, r)); }
     void main() {
@@ -127,11 +123,19 @@ const picture = (() => {
       vec2 q = max(abs(at) - half_ + lens.x, 0.);
       float far = length(q), depth = max(lens.x - far, 0.), bezel = min(lens.y, lens.x), s = 1. - min(depth / bezel, 1.);
       vec2 out_ = sign(at) * q / max(far, 1e-3), uv = gl_FragCoord.xy / (size * sharp);
-      float blur = max(0., log2(lens.w * sharp / .645)), whole = floor(blur), inner = smoothstep(.72, .0, s);
-      vec3 glass = mix(coarse(uv, whole), coarse(uv, whole + 1.), blur - whole);
-      if (s > 0.) glass = mix(through(uv, out_, depth, bezel), glass, inner);
+      /* The rim bends more and more toward the edge and becomes clearer on the way, but never so clear that single lines of the
+       * chart could be made out: squeezed together they are hard corners. What is squeezed most is smoothed most, and nothing
+       * begins or ends all at once. Red is bent a little less than blue. */
+      float blur = max(0., log2(lens.w * sharp / .645)); vec3 glass = vec3(0);
+      if (s < .3) glass = frosted(uv - out_ * bent(depth, bezel) * vec2(1, -1) / size, blur);
+      if (s > 0.) {
+        float squeezed = abs(bent(depth - .5, bezel) - bent(depth + .5, bezel)), step_ = max(mix(blur, min(blur, 1.3), smoothstep(0., 1., s)), min(blur, log2(1. + squeezed * sharp * 1.6)));
+        vec2 way = out_ * bent(depth, bezel) * vec2(1, -1) / size;
+        vec3 less = soft(uv - way * .985, step_), more = soft(uv - way * 1.015, step_);
+        glass = mix(glass, vec3(less.r, (less.g + more.g) * .5, more.b), smoothstep(0., .3, s));
+      }
       glass = clamp(mix(vec3(dot(glass, vec3(.213, .715, .072))), glass, 1.25), 0., 1.);
-      glass = mix(glass, ink.rgb, ink.a * mix(.5, 1., inner));
+      glass = mix(glass, ink.rgb, ink.a * (1. - .22 * s * s));
       /* The edge catches the light of the sun where it turns toward it, and again on the far side,
        * where the light leaves the glass. The nearer the sun, the brighter. */
       vec2 way = glare.xy - here(); float away = length(way), toward = dot(out_, way / max(away, 1.)), near = 1. / (1. + away * away / 230000.);

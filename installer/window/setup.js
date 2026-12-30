@@ -49,7 +49,7 @@ const ASK = {
       h('button.ck.h3', { role: 'checkbox', 'aria-checked': String(S.accepted), onclick: () => set({ accepted: !S.accepted }), style: 'gap:12px;height:44px;padding:0' }, icon('check', 26), tr('I accept the terms of use')),
       h('button.b.f.small', { onclick: () => set({ sheet: 'terms' }) }, tr('Read'))),
     line(tr('Desktop shortcut'), tr('The Start menu always gets one'), toggle(tr('Desktop shortcut'), S.desktop, () => set({ desktop: !S.desktop }))),
-    line(tr('Folder'), h('span', { title: S.dir }, shortPath(S.dir)), h('button.b.f.small', { onclick: () => tell('folder ' + tr('Choose where to install TradeBot0')) }, tr('Change#folder'))),
+    line(tr('Folder'), h('span', { tip: S.dir }, shortPath(S.dir)), h('button.b.f.small', { onclick: () => tell('folder ' + tr('Choose where to install TradeBot0')) }, tr('Change#folder'))),
     SETUP.data === '1' && savedData(tr('Settings and history from an earlier install')),
     h('div.foot', null, cta(tr('Install'), start, { disabled: !S.accepted }))
   ],
@@ -101,6 +101,8 @@ function words() {
 }
 
 const dismiss = () => { if (S.sheet === 'busy') tell('stop waiting'); set({ sheet: '' }); };
+/* One step back: out of what lies over the page, or to the choice of the language */
+function goBack() { if (S.sheet) { if (S.sheet !== 'failed') dismiss(); } else if (S.stage === 'ask' && chooses) set({ stage: 'language' }); }
 const notice = (title, text, ...buttons) => sheet('section.v.sheet.notice.in', { key: S.sheet, leave: true, role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1, ref: focusIn }, h('h2', null, title), h('p.m', null, text), buttons);
 const focusIn = (el) => setTimeout(() => el.focus({ preventScroll: true }));
 const SHEETS = {
@@ -116,7 +118,7 @@ const page = document.getElementById('page');
 function draw() {
   const modal = !!S.sheet;
   render(page,
-    h('div.a.rb.bar', null, h('div.r', null, S.stage === 'ask' && chooses && h('button.b.c.back.inh', { key: 'back', leave: true, 'aria-label': tr('Back'), title: tr('Back'), onclick: () => set({ stage: 'language' }) }, icon('right', 18, { style: 'transform:scaleX(-1)' })), h('span.w', { key: 'name', swap: S.language }, tr('TradeBot0 Setup'))), h('div.r', null,
+    h('div.a.rb.bar', null, h('div.r', null, S.stage === 'ask' && chooses && h('button.b.c.back.inh', { key: 'back', leave: true, 'aria-label': tr('Back'), tip: [tr('Back'), 'Esc'], onclick: goBack }, icon('right', 18, { style: 'transform:scaleX(-1)' })), h('span.w', { key: 'name', swap: S.language }, tr('TradeBot0 Setup'))), h('div.r', null,
       h('button.b.c', { 'aria-label': tr('Minimize'), onclick: () => tell('minimize') }, icon('minimize', 18)),
       h('button.b.c', { 'aria-label': tr('Close'), onclick: () => S.stage === 'work' ? cancel() : close(), disabled: S.stage === 'work' && (S.job !== 'install' || S.stopping || S.pct > 90) }, icon('close', 18)))),
     h('div.a.words', { swap: S.stage, inert: modal }, h('div', { key: S.stage }, words())),
@@ -152,7 +154,7 @@ const HEARD = {
   failed: (why) => set({ stage: 'ask', pct: 0, sheet: 'failed', why })
 };
 window.chrome.webview.addEventListener('message', ({ data }) => { for (const name in data) HEARD[name](data[name]); });
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheet && S.sheet !== 'failed') dismiss(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') goBack(); });
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('resize', draw);
 

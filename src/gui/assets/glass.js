@@ -45,6 +45,12 @@ const SPECIAL = {
   rim(el) { rims.observe(el); },
   /* What a pane is made of: { lens: [bezel, bend, frost], tint: [r, g, b, a] } */
   glass(el, v, was) { el.glass = v; if (was) picture.refresh(); else picture.add(el); },
+  /* What it does, next to it while the pointer or the focus rests on it: a text, or [text, key] */
+  tip(el, v) { el.tip = v; if (tips.on === el) { if (v) tips.show(el); else tips.hide(); } },
+  /* Takes on the height of the one element in it smoothly, and its glass goes along: no box jumps because a text needs another line */
+  grows(el) { growing.observe(el.firstElementChild); },
+  /* Is scrolled to where it was when it was last there. v: the name to remember it by */
+  keep(el, v, was, fresh) { if (fresh) { el.scrollTop = kept.get(v) || 0; el.addEventListener('scroll', () => kept.set(v, el.scrollTop), { passive: true }); } },
   /* Lights up once, whenever it is told something new */
   flash(el, v, was, fresh) { if (v && !fresh && !calm()) el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' }); },
   /* Content that is replaced in place fades over instead of jumping */
@@ -236,6 +242,48 @@ function pinned(el) {
 }
 function movePins() { for (const el of pins) if (el.isConnected) pinned(el); else pins.delete(el); }
 
+/* See grows and keep */
+const kept = new Map();
+const growing = new ResizeObserver((entries) => entries.forEach(({ target }) => {
+  if (!target.isConnected) return growing.unobserve(target);
+  const el = target.parentElement, { paddingTop, paddingBottom } = getComputedStyle(el), size = innerWidth + 'x' + innerHeight;
+  if (el.within !== size) { el.within = size; el.at = undefined; } // in another window it has its place at once
+  if (target.offsetHeight) glide(el, target.offsetHeight + parseFloat(paddingTop) + parseFloat(paddingBottom), (at) => { el.style.height = at + 'px'; picture.look(); });
+}));
+
+/* One text out of a few that are known. It has the room of the longest of them, so nothing moves when another one comes. */
+const oneOf = (tag, text, all) => h(tag + '.one', null, [...new Set([text, ...all])].sort().map((t) => h('span', { key: t, class: t === text ? 'now' : null, 'aria-hidden': t === text ? null : 'true' }, t)));
+
+/* The name of an icon, or what a thing means. One element for all of them, which goes from one to the next. */
+const tips = (() => {
+  const REST_MS = 380;
+  let box = null, timer = 0, gone = 0;
+  const hide = () => { clearTimeout(timer); if (tips.on) gone = performance.now(); tips.on = null; if (box) box.classList.remove('on'); };
+  function show(el) {
+    const [text, key] = [].concat(el.tip), r = el.getBoundingClientRect();
+    if (!el.isConnected || !r.width || !text) return hide();
+    if (!box) { box = document.createElement('div'); box.className = 'tooltip'; box.setAttribute('role', 'tooltip'); document.body.append(box); }
+    tips.on = el;
+    render(box, text, key && h('kbd', null, key));
+    /* Beside what stands at the left side of the window, else below it, or above where there is no room */
+    const w = box.offsetWidth, high = box.offsetHeight, beside = r.right < 120, x = beside ? r.right + 14 : r.left + (r.width - w) / 2, y = beside ? r.top + (r.height - high) / 2 : r.bottom + 10 + high < innerHeight ? r.bottom + 10 : r.top - 10 - high;
+    box.style.translate = `${Math.round(Math.max(8, Math.min(innerWidth - w - 8, x)))}px ${Math.round(y)}px`; box.classList.add('on');
+  }
+  const over = (e) => {
+    let el = e.target;
+    while (el && !el.tip) el = el.parentElement;
+    if (el === tips.on || e.type === 'focusin' && !(el && el.matches(':focus-visible'))) return;
+    clearTimeout(timer);
+    if (!el) return hide();
+    timer = setTimeout(show, tips.on || performance.now() - gone < 300 ? 0 : REST_MS, el);
+  };
+  window.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') over(e); });
+  window.addEventListener('focusin', over);
+  for (const name of ['pointerdown', 'keydown', 'wheel', 'blur', 'resize']) window.addEventListener(name, hide, { passive: true, capture: true });
+  document.documentElement.addEventListener('pointerleave', hide);
+  return { show, hide, on: null };
+})();
+
 /* Numbers whose digits turn like an odometer, right to left, the way the value moved.
  * Each digit is a wheel with 0-9 twice, so it can also pass from 9 to 0. */
 const digits = (text, props) => h('span.od', { role: 'img', 'aria-label': text, digits: text, ...props });
@@ -304,6 +352,7 @@ const ICONS = {
   settings: 'M4 7.5h8.8M17.2 7.5H20M4 16.5h2.8M11.2 16.5H20M12.8 7.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M6.8 16.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0',
   panel: 'M4 5h16v14H4zM14 5v14', power: 'M12 3.5v8M7 6.3a7.5 7.5 0 1 0 10 0', close: 'M6 6l12 12M18 6L6 18', minimize: 'M6 12h12',
   down: 'M6 9.5l6 6 6-6', right: 'M9.5 6l6 6-6 6', open: 'M8 16L16 8M9.5 8H16v6.5', check: 'M5.5 12.5l4.5 4.5 9-10',
+  again: 'M19.5 12a7.5 7.5 0 1 1-2.4-5.5M19.8 3.6v4.2h-4.2', hidden: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0M4.5 19.5l15-15',
   save: 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14', link: 'M10 6H6v12h12v-4M13 5h6v6M19 5l-9 9'
 };
 const icon = (name, size = 22, props) => h('svg', { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': 'true', ...props }, h('path', { d: ICONS[name] }));
@@ -365,7 +414,7 @@ filters.setAttribute('style', 'position:absolute;width:0;height:0'); filters.set
 /* Width of the round rim, thickness of the glass, how far aside a ray can end, its shape (2 is round, 4 is
  * flat with a steep rim), how frosted the middle is and where in the rim it ends, and how fine the
  * image is. A thumb is a clear round lens while it is held: the names under it can be read. */
-const SHEET = { rim: 30, thick: 56, most: 56, shape: 4, frost: 14, ends: [0, 0.72], cell: 2 }, THUMB = { rim: 14, thick: 12, most: 12, shape: 2, frost: 0, ends: [0.25, 0.4], cell: 1 };
+const SHEET = { rim: 30, thick: 56, most: 56, shape: 4, frost: 14, ends: [0.05, 0.94], cell: 2 }, THUMB = { rim: 14, thick: 12, most: 12, shape: 2, frost: 0, ends: [0.25, 0.4], cell: 1 };
 /* How far aside a ray ends behind the rim, bent as glass bends it: the same as bent() in picture.js.
  * In 256 steps from the inner end of the rim to the edge, as shares of what an image can say. */
 const bend = ({ rim, thick, most, shape }) => Float32Array.from({ length: 257 }, (_, i) => {
@@ -394,14 +443,21 @@ function bendRim(el, lens = SHEET) {
       h('feImage', { href: canvas.toDataURL(), result: 'map', preserveAspectRatio: 'none', ...box }),
       h('feColorMatrix', { in: 'map', values: '0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 1 0 0', result: 'middle' }),
       /* Near the edge a wide stretch of the page is squeezed into every pixel. Three places of it are mixed: one alone would show as steps. */
-      h('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: 0.8, result: 'soft' }), [0.92, 1, 1.08].map((by, i) => h('feDisplacementMap', { in: 'soft', in2: 'map', scale: most * 2 * by, xChannelSelector: 'R', yChannelSelector: 'G', result: 'bent' + i })),
+      h('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: frost ? 1.7 : 0.8, result: 'soft' }), [0.92, 1, 1.08].map((by, i) => h('feDisplacementMap', { in: 'soft', in2: 'map', scale: most * 2 * by, xChannelSelector: 'R', yChannelSelector: 'G', result: 'bent' + i })),
       h('feComposite', { in: 'bent0', in2: 'bent2', operator: 'arithmetic', k2: 0.5, k3: 0.5, result: 'pair' }), h('feComposite', { in: 'pair', in2: 'bent1', operator: 'arithmetic', k2: 0.64, k3: 0.36, result: 'rim' }),
       h('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: frost, result: 'frost' }), h('feComposite', { in: 'frost', in2: 'middle', operator: 'in', result: 'core' }),
       h('feMerge', null, h('feMergeNode', { in: 'rim' }), h('feMergeNode', { in: 'core' }))));
   }
   el.style.setProperty('--rim-lens', `url(#${id})`);
 }
-const rims = new ResizeObserver((entries) => entries.forEach(({ target }) => target.isConnected ? bendRim(target) : rims.unobserve(target)));
+/* While the size of a sheet changes it is only frosted: a lens fits one size, and making one takes a while */
+const rims = new ResizeObserver((entries) => entries.forEach(({ target }) => {
+  clearTimeout(target.rest);
+  if (!target.isConnected) return rims.unobserve(target);
+  if (target.bent === undefined) return bendRim(target);
+  target.bent = ''; target.style.removeProperty('--rim-lens');
+  target.rest = setTimeout(bendRim, 90, target);
+}));
 
 /* The graphics card has to learn every kind of drawing once, and draws nothing else meanwhile.
  * So each kind is shown at the very start, too faint to see, before anything moves. Resolves
